@@ -106,8 +106,8 @@ mod tests {
     use super::*;
     #[test]
     fn versions_and_dates_from_names() {
-        assert_eq!(version("plan_vacunas_v1.4.docx").as_deref(), Some("1.4"));
-        assert_eq!(version("Manual clinico_V1.8.doc.docx").as_deref(), Some("1.8"));
+        assert_eq!(version("DT_01_Pagos_Servicio_v1.4.docx").as_deref(), Some("1.4"));
+        assert_eq!(version("Especificacion Servicio_V1.8.doc.docx").as_deref(), Some("1.8"));
         assert_eq!(version("Plan de vacunas V1.9_act11.xlsx").as_deref(), Some("1.9"));
         assert_eq!(version("servicio.pdf"), None);
         assert_eq!(iso_date("m_SMS_Guide_en-us-2026-08-25.pdf").as_deref(), Some("2026-08-25"));
