@@ -1,5 +1,24 @@
 # Cambios
 
+## 0.4.14
+
+- Un libro de Excel con una celda de error que el lector no conoce ya no se
+  pierde completo. Pasaba con libros escritos por herramientas OpenXML que no
+  calculan `HYPERLINK` y guardan como valor su mensaje («HYPERLINK is not
+  implemented…»), y con errores nuevos de Excel (`#SPILL!`, `#CALC!`). Esas
+  celdas se reescriben en memoria, sin tocar el original: un error de Excel
+  queda como error (y entra a `Tnn.revision.json`); el mensaje de una
+  herramienta se descarta y se lee la fórmula. Un `HYPERLINK` muestra su
+  texto, como en Excel, y cualquier otra fórmula sin valor queda como `=…`,
+  nunca con un valor inventado. El manifest dice cuántas fueron y cómo se
+  leyeron.
+- Hipervínculos: los de la hoja (`<hyperlinks>`, con su dirección de las
+  relaciones) y los de fórmulas `HYPERLINK` van en `tablas/Tnn.enlaces.json`
+  con su celda, su texto y su destino; si el destino es otra hoja del libro,
+  también la hoja, la celda y la tabla del pack.
+- Una hoja que no se pueda leer ya no tumba el libro: el pack se arma con las
+  demás y la nota dice cuál faltó y por qué.
+
 ## 0.4.13
 
 - Un PDF con un objeto que el lector no espera (una clave obligatoria que

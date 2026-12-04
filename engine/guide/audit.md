@@ -125,6 +125,8 @@ it:
 - `hidden` and `protected` in the table's entry, and the notes: sheets the
   person who opens the book does not see, and protection.
 - `Tnn.colores.json`: the cells marked with color.
+- `Tnn.enlaces.json`: the cells with a hyperlink, with their text and where
+  they go; a link to another sheet names its sheet, cell and table.
 
 To reconcile a spreadsheet with a signed PDF, find each amount in both
 (`docpack_find` with the number), and cite both places.

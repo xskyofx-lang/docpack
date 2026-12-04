@@ -201,7 +201,7 @@ pub fn protection(bytes: &[u8]) -> (bool, std::collections::HashSet<String>) {
 }
 
 /// Sheet name → part, from the workbook and its relationships.
-fn sheet_parts(zip: &mut Zip) -> HashMap<String, String> {
+pub(crate) fn sheet_parts(zip: &mut Zip) -> HashMap<String, String> {
     let mut targets = HashMap::new();
     if let Ok(Some(rels)) = ooxml::part(zip, "xl/_rels/workbook.xml.rels") {
         let mut reader = quick_xml::Reader::from_str(&rels);
@@ -237,7 +237,7 @@ fn sheet_parts(zip: &mut Zip) -> HashMap<String, String> {
 }
 
 /// "B3" → (row 2, column 1), zero-based.
-fn position(reference: &str) -> Option<(u32, u32)> {
+pub(crate) fn position(reference: &str) -> Option<(u32, u32)> {
     let letters: String = reference.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     let row: u32 = reference[letters.len()..].parse().ok()?;
     let column = letters.to_ascii_uppercase().bytes().try_fold(0u32, |acc, b| acc.checked_mul(26)?.checked_add((b - b'A' + 1) as u32))?;
