@@ -1,7 +1,7 @@
 //! Spreadsheets: one section and one CSV table per sheet. A cell keeps its
 //! value; a formula that was never calculated (no stored value) is written as
 //! `=FORMULA` so it is not lost.
-use crate::{CellColor, Document, Finding, Mark, Section, Sheet, Table};
+use crate::{CellColor, Document, Finding, Link, Mark, Section, Sheet, Table};
 use calamine::{DataType, Reader};
 use std::io::Cursor;
 
@@ -19,9 +19,18 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
             }
         }
     }
+    // Cells whose stored value the reader refuses (an error it does not
+    // know, a tool's message) are rewritten in memory first: one such cell
+    // made it refuse the whole book. A book that cannot be rewritten is read
+    // as it is.
+    let ooxml = matches!(ext, "xlsx" | "xlsm");
+    let repaired = if ooxml { crate::xlsx_cells::repair(bytes).ok().flatten() } else { None };
+    let readable: &[u8] = repaired.as_ref().map_or(bytes, |r| &r.bytes);
+    let refused = repaired.as_ref().map(|r| r.cells.clone()).unwrap_or_default();
+    let mut sheet_links = if ooxml { crate::xlsx_cells::sheet_links(bytes) } else { Default::default() };
     // Each format by its own reader: the automatic detection fails on a
     // workbook whose parts are stored without compression.
-    let cursor = || Cursor::new(bytes.to_vec());
+    let cursor = || Cursor::new(readable.to_vec());
     let bad = |e: String| format!("Hoja de cálculo ilegible: {e}");
     let mut book: calamine::Sheets<Cursor<Vec<u8>>> = match ext {
         "xls" => calamine::Sheets::Xls(calamine::Xls::new(cursor()).map_err(|e| bad(e.to_string()))?),
@@ -43,9 +52,24 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
     let hidden: std::collections::HashSet<String> = book.sheets_metadata().iter().filter(|s| s.visible != calamine::SheetVisible::Visible).map(|s| s.name.clone()).collect();
     let (book_locked, locked) = if matches!(ext, "xlsx" | "xlsm") { crate::xlsx_color::protection(bytes) } else { Default::default() };
     let (mut errors, mut typed) = (0usize, 0usize);
+    // Sheets the reader could not read: the book is packed without them.
+    let mut unreadable = Vec::new();
+    // Cells whose stored value was a tool's message, not a value: shown by
+    // their HYPERLINK's text, else by their formula; and those without one.
+    let (mut messages, mut by_link, mut first_message) = (0usize, 0usize, None::<String>);
+    let mut messages_as_text = 0usize;
+    let mut links_total = 0usize;
     for (n, name) in names.iter().enumerate() {
-        let values = book.worksheet_range(name).map_err(|e| format!("Hoja {name}: {e}"))?;
+        let values = match book.worksheet_range(name) {
+            Ok(v) => v,
+            Err(e) => {
+                unreadable.push(format!("«{name}» ({e})"));
+                doc.sections.push(Section { title: format!("Hoja: {name}"), level: 1, page_start: Some(n as u32 + 1), page_end: Some(n as u32 + 1), text: format!("No se pudo leer esta hoja: {e}"), ..Default::default() });
+                continue;
+            }
+        };
         let formulas = book.worksheet_formula(name).ok();
+        let refused_here: std::collections::HashMap<(u32, u32), &crate::xlsx_cells::Refused> = refused.get(name).map(|v| v.iter().map(|c| (c.at, c)).collect()).unwrap_or_default();
         let mut grid = std::collections::BTreeMap::<(u32, u32), String>::new();
         let mut error_cells = Vec::new();
         let (vr, vc) = values.start().unwrap_or((0, 0));
@@ -54,9 +78,18 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
             let v = full.trim_end();
             padding += full.len() - v.len();
             let at = (vr + r as u32, vc + c as u32);
-            if cell.is_error() { error_cells.push((at, v.to_string())) }
+            // An error the reader does not know (`#SPILL!`) comes back as text.
+            if cell.is_error() || refused_here.get(&at).is_some_and(|c| c.error) { error_cells.push((at, v.to_string())) }
             if !v.is_empty() { grid.insert(at, v.to_string()); }
         }
+        let mut messages_here: Vec<_> = refused_here.values().filter(|c| !c.error).collect();
+        messages_here.sort_by_key(|c| c.at);
+        for c in messages_here {
+            if c.formula { messages += 1 } else { messages_as_text += 1 }
+            if first_message.is_none() { first_message = Some(format!("«{name}»!{}{}: «{}»", column(c.at.1), c.at.0 + 1, c.value.chars().take(80).collect::<String>())) }
+        }
+        // The sheet's own hyperlinks, then those of its HYPERLINK formulas.
+        let mut links: std::collections::BTreeMap<(u32, u32), crate::xlsx_cells::Target> = sheet_links.remove(name).unwrap_or_default().into_iter().collect();
         // Every formula of the sheet: a cell without a stored value shows it in
         // the CSV; all of them go beside the table in Tnn.formulas.json.
         let mut sheet_formulas = std::collections::BTreeMap::<(u32, u32), String>::new();
@@ -65,6 +98,16 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
             for (r, c, x) in f.used_cells() {
                 if x.is_empty() { continue }
                 let at = (fr + r as u32, fc + c as u32);
+                // A HYPERLINK without a stored value shows its text, as
+                // Excel would; its target goes beside the table.
+                let link = crate::xlsx_cells::hyperlink(x);
+                if let Some((shown, target)) = link {
+                    if !grid.contains_key(&at) {
+                        if refused_here.contains_key(&at) { by_link += 1 }
+                        grid.insert(at, shown);
+                    }
+                    links.insert(at, target);
+                }
                 grid.entry(at).or_insert_with(|| format!("={x}"));
                 sheet_formulas.insert(at, format!("={x}"));
             }
@@ -113,10 +156,31 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
             errors += findings.iter().filter(|f| f.kind == "error").count();
             typed += findings.iter().filter(|f| f.kind == "constante").count();
             findings.sort_by_key(|f| (f.row, f.column));
+            let links: Vec<Link> = links.into_iter()
+                .filter(|((r, c), _)| (r0..=r1).contains(r) && (c0..=c1).contains(c))
+                .map(|((r, c), t)| Link { row: (r - r0) as usize, column: (c - c0) as usize, target: t.target, sheet: t.sheet, cell: t.cell }).collect();
+            links_total += links.len();
             let sheet = Sheet { name: name.clone(), origin: (r0, c0), hidden: hidden.contains(name), protected: locked.contains(name) };
-            doc.tables.push(Table { title, page: Some(n as u32 + 1), pages: Vec::new(), rows, colors: marked, formulas: formulas_in_table, header_row, sheet: Some(sheet), findings, ..Default::default() });
+            doc.tables.push(Table { title, page: Some(n as u32 + 1), pages: Vec::new(), rows, colors: marked, formulas: formulas_in_table, header_row, sheet: Some(sheet), findings, links, ..Default::default() });
         }
         doc.sections.push(section);
+    }
+    if unreadable.len() == names.len() {
+        return Err(format!("No se pudo leer ninguna hoja: {}", unreadable.join("; ")));
+    }
+    if !unreadable.is_empty() {
+        doc.notes.push(format!("Hojas que no se pudieron leer (el pack trae las demás): {}.", unreadable.join("; ")));
+    }
+    if messages + messages_as_text > 0 {
+        let uncalculated = messages - by_link;
+        let mut how = Vec::new();
+        if by_link > 0 { how.push(format!("{by_link} son HYPERLINK y muestran su texto, como en Excel")) }
+        if uncalculated > 0 { how.push(format!("{uncalculated} muestran su fórmula (=…), porque su valor no se puede saber sin calcularla")) }
+        if messages_as_text > 0 { how.push(format!("{messages_as_text} sin fórmula conservan ese texto")) }
+        doc.notes.push(format!("{} celdas guardaban como valor un mensaje de la herramienta que escribió el libro, no un valor de Excel (por ejemplo {}): {}.", messages + messages_as_text, first_message.unwrap_or_default(), how.join("; ")));
+    }
+    if links_total > 0 {
+        doc.notes.push(format!("{links_total} celdas con hipervínculo: su destino (otra hoja y celda del libro, o una dirección) va en tablas/Tnn.enlaces.json."));
     }
     let mut hidden_names: Vec<&String> = names.iter().filter(|n| hidden.contains(*n)).collect();
     hidden_names.dedup();

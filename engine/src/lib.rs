@@ -20,6 +20,7 @@ mod pdf;
 mod pptx;
 mod render;
 mod xlsx;
+mod xlsx_cells;
 mod xlsx_color;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -83,7 +84,14 @@ pub struct Table {
     /// What a review of its cells should look at (a spreadsheet's errors and
     /// numbers typed among formulas), each at its place in the CSV.
     pub findings: Vec<Finding>,
+    /// A spreadsheet's hyperlinks, each at its place in the CSV.
+    pub links: Vec<Link>,
 }
+
+/// A cell's hyperlink: its row and column in the CSV, where it goes, and
+/// the sheet and cell when that is a place in the same book.
+#[derive(Debug, Clone, Default)]
+pub struct Link { pub row: usize, pub column: usize, pub target: String, pub sheet: Option<String>, pub cell: Option<String> }
 
 /// The sheet a spreadsheet's table comes from.
 #[derive(Debug, Clone, Default)]
@@ -462,6 +470,8 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
     // Each table names the section it belongs to (its id), not that section's
     // title again: with 89 tables the repeated titles were most of the index.
     let owner: std::collections::HashMap<usize, String> = doc.sections.iter().enumerate().flat_map(|(n, s)| s.tables.iter().map(move |t| (*t, format!("S{:02}", n + 1)))).collect();
+    // A link to a place in the book names the table of that sheet.
+    let sheet_table: std::collections::HashMap<&str, String> = doc.tables.iter().enumerate().filter_map(|(i, t)| t.sheet.as_ref().map(|s| (s.name.as_str(), format!("T{:02}", i + 1)))).collect();
     for (i, table) in doc.tables.iter().enumerate() {
         let id = format!("T{:02}", i + 1);
         let file = format!("tablas/{id}.csv");
@@ -514,8 +524,18 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
             for f in &table.findings { *count.entry(f.kind).or_default() += 1 }
             (Some(path), Some(count))
         };
+        // Its hyperlinks beside it: the CSV keeps the text the cell shows.
+        let (links_file, links) = if table.links.is_empty() { (None, None) } else {
+            let path = format!("tablas/{id}.enlaces.json");
+            let cells: Vec<serde_json::Value> = table.links.iter().map(|l| compact(serde_json::json!({
+                "fila": l.row, "columna": l.column, "celda": cell(l.row, l.column), "texto": table.rows.get(l.row).and_then(|r| r.get(l.column)),
+                "destino": l.target, "hoja": l.sheet, "celda_destino": l.cell, "tabla": l.sheet.as_deref().and_then(|s| sheet_table.get(s)),
+            }))).collect();
+            std::fs::write(staging.join(&path), serde_json::to_string(&cells).map_err(|e| e.to_string())?).map_err(io)?;
+            (Some(path), Some(table.links.len()))
+        };
         let sheet = table.sheet.as_ref();
-        table_entries.push(compact(serde_json::json!({"id": id, "sheet": sheet.map(|s| &s.name), "origin": cell(0, 0), "hidden": sheet.is_some_and(|s| s.hidden).then_some(true), "protected": sheet.is_some_and(|s| s.protected).then_some(true), "review": review, "review_file": review_file, "title": table.title.trim(), "section": owner.get(&i).cloned(), "page": table.page, "printed_page": table.page.and_then(|p| doc.printed.get(&p)), "pages": pages, "rows": table.rows.len(), "columns": columns, "header": header, "header_row": header_row, "file": file, "tokens_estimate": tokens, "read": query, "check": table.check, "colores": colors, "colores_file": colors_file, "formulas": formulas, "formulas_file": formulas_file})));
+        table_entries.push(compact(serde_json::json!({"id": id, "sheet": sheet.map(|s| &s.name), "origin": cell(0, 0), "hidden": sheet.is_some_and(|s| s.hidden).then_some(true), "protected": sheet.is_some_and(|s| s.protected).then_some(true), "review": review, "review_file": review_file, "title": table.title.trim(), "section": owner.get(&i).cloned(), "page": table.page, "printed_page": table.page.and_then(|p| doc.printed.get(&p)), "pages": pages, "rows": table.rows.len(), "columns": columns, "header": header, "header_row": header_row, "file": file, "tokens_estimate": tokens, "read": query, "check": table.check, "colores": colors, "colores_file": colors_file, "formulas": formulas, "formulas_file": formulas_file, "enlaces": links, "enlaces_file": links_file})));
     }
     let mut section_entries = Vec::new();
     let mut total = 0u64;
