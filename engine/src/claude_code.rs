@@ -41,9 +41,43 @@ Las imágenes de paginas/ solo si hace falta ver una figura. Lee el documento or
 con Read y el parámetro pages.",
         pack = display(&built.pack), index = display(&built.index), sections = built.sections, tables = built.tables, images = built.page_images, tokens = built.tokens_estimate
     );
+    let reason = match other_on_path() { Some(w) => format!("{reason} {w}"), None => reason };
     let out = json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}});
     println!("{out}");
     0
+}
+
+/// At the start of a session, the agent is told when the `docpack` its
+/// shell finds first is not this plugin's: an install of its own (from
+/// install.ps1 or install.sh) does not update with the plugin, and an
+/// older one reads documents with the bugs already fixed here.
+pub fn session_start() -> i32 {
+    let mut raw = String::new();
+    let _ = std::io::stdin().read_to_string(&mut raw);
+    if let Some(warning) = other_on_path() {
+        println!("{}", json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": warning}}));
+    }
+    0
+}
+
+/// The first `docpack` on PATH, when it is not this executable and says
+/// another version: what to do about it, in one line.
+fn other_on_path() -> Option<String> {
+    let me = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok());
+    let names: &[&str] = if cfg!(windows) { &["docpack.exe", "docpack.cmd", "docpack.bat"] } else { &["docpack"] };
+    let found = std::env::split_paths(&std::env::var_os("PATH")?).flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())?;
+    let real = found.canonicalize().ok();
+    if real.is_some() && real == me { return None }
+    let out = std::process::Command::new(&found).arg("--version").output().ok()?;
+    let theirs = String::from_utf8_lossy(&out.stdout).trim().trim_start_matches("docpack").trim().to_string();
+    let mine = docpack::VERSION;
+    if theirs == mine { return None }
+    let plugin = me.as_deref().map(display).unwrap_or_else(|| "el ejecutable del plugin".into());
+    let shown = if theirs.is_empty() { "de versión desconocida".to_string() } else { theirs.clone() };
+    Some(format!(
+        "DocPack: el comando `docpack` de esta terminal es {} ({shown}) y el plugin es {mine}. Para la CLI usa {plugin}, o actualiza esa instalación (install.ps1 o install.sh del repositorio de DocPack); las dos no se actualizan solas.",
+        display(&found)
+    ))
 }
 
 fn display(p: &Path) -> String {

@@ -69,6 +69,13 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
             }
         };
         let formulas = book.worksheet_formula(name).ok();
+        // Merged ranges say which names are bands over others; only the
+        // Excel formats keep them where the reader gives them.
+        let merged = match &mut book {
+            calamine::Sheets::Xlsx(x) => x.merge_cells_by_sheet_name(name).unwrap_or_default(),
+            calamine::Sheets::Xls(x) => x.merge_cells_by_sheet_name(name).unwrap_or_default(),
+            _ => Vec::new(),
+        };
         let refused_here: std::collections::HashMap<(u32, u32), &crate::xlsx_cells::Refused> = refused.get(name).map(|v| v.iter().map(|c| (c.at, c)).collect()).unwrap_or_default();
         let mut grid = std::collections::BTreeMap::<(u32, u32), String>::new();
         let mut error_cells = Vec::new();
@@ -146,8 +153,19 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
             let formulas_in_table: Vec<(usize, usize, String)> = sheet_formulas.into_iter()
                 .filter(|((r, c), _)| (r0..=r1).contains(r) && (c0..=c1).contains(c))
                 .map(|((r, c), f)| ((r - r0) as usize, (c - c0) as usize, f)).collect();
-            let (header_row, heading) = header_below_titles(&rows);
-            let title = if heading.is_empty() { name.clone() } else { format!("{name} · {}", heading.join(" · ")) };
+            let merges: Vec<crate::sheet_layout::Merge> = merged.iter().filter(|m| m.end.0 >= r0 && m.end.1 >= c0 && m.start.0 <= r1 && m.start.1 <= c1).map(|m| crate::sheet_layout::Merge {
+                top: m.start.0.saturating_sub(r0) as usize, left: m.start.1.saturating_sub(c0) as usize, bottom: (m.end.0.min(r1) - r0) as usize, right: (m.end.1.min(c1) - c0) as usize,
+            }).collect();
+            let layout = crate::sheet_layout::layout(&rows, &merges);
+            let header_row = layout.header_row;
+            // Its title lines, without the sheet's name said again.
+            let heading: Vec<&String> = layout.title.iter().filter(|t| t.trim() != name.trim()).collect();
+            let title = if heading.is_empty() { name.clone() } else { format!("{name} · {}", heading.iter().map(|t| t.as_str()).collect::<Vec<_>>().join(" · ")) };
+            // The sheet's own legend of colors, if it has one.
+            let fills: std::collections::HashMap<(usize, usize), String> = marked.iter().filter_map(|c| c.fill.clone().map(|f| ((c.row, c.column), f))).collect();
+            for (hex, meaning, r, c) in crate::sheet_layout::legend(&rows, &fills) {
+                doc.color_meanings.entry(hex).or_insert((meaning, format!("«{name}»!{}{}", column(c0 + c as u32), r0 + r as u32 + 1)));
+            }
             let mut findings: Vec<Finding> = error_cells.into_iter().map(|((r, c), v)| Finding {
                 kind: "error", row: (r - r0) as usize, column: (c - c0) as usize,
                 detail: format!("La celda muestra el error {v}: su fórmula no se puede calcular (referencia rota, tipo de dato o división entre cero)."), value: v,
@@ -161,7 +179,7 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
                 .map(|((r, c), t)| Link { row: (r - r0) as usize, column: (c - c0) as usize, target: t.target, sheet: t.sheet, cell: t.cell }).collect();
             links_total += links.len();
             let sheet = Sheet { name: name.clone(), origin: (r0, c0), hidden: hidden.contains(name), protected: locked.contains(name) };
-            doc.tables.push(Table { title, page: Some(n as u32 + 1), pages: Vec::new(), rows, colors: marked, formulas: formulas_in_table, header_row, sheet: Some(sheet), findings, links, ..Default::default() });
+            doc.tables.push(Table { title, page: Some(n as u32 + 1), pages: Vec::new(), rows, colors: marked, formulas: formulas_in_table, header_row, header: layout.header, groups: layout.groups, sheet: Some(sheet), findings, links, ..Default::default() });
         }
         doc.sections.push(section);
     }
@@ -223,19 +241,6 @@ fn typed_among_formulas(rows: &[Vec<String>], formulas: &[(usize, usize, String)
         }
     }
     out
-}
-
-/// A sheet often carries its title above the table ("Inventory, 4th
-/// quarter" in a merged row) and a blank line: rows with one text at most.
-/// The header is the first row with two or more cells filled after them; the
-/// title lines are returned to name the table. A sheet that starts with its
-/// header (or is one column wide) keeps row 0.
-fn header_below_titles(rows: &[Vec<String>]) -> (usize, Vec<String>) {
-    let filled = |r: &Vec<String>| r.iter().filter(|c| !c.trim().is_empty()).count();
-    match rows.iter().position(|r| filled(r) >= 2) {
-        Some(at) if at > 0 => (at, rows[..at].iter().flat_map(|r| r.iter().filter(|c| !c.trim().is_empty()).cloned()).collect()),
-        _ => (0, Vec::new()),
-    }
 }
 
 fn column(mut index: u32) -> String {

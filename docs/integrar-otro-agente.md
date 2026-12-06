@@ -35,7 +35,7 @@ docpack build <archivo> --project <carpeta> [--no-pages] [--force]
 ```bash
 docpack text <archivo> --pages 4-5 [--project <carpeta>]
 docpack find "<texto>" [--project <carpeta>] [--limit N]
-docpack diff <pack o documento> <pack o documento> [--project <carpeta>]
+docpack diff <pack o documento> <pack o documento> [--clave <columna> [--columnas A,B] [--tabla T03[:T05]] [--sin-grupo]] [--project <carpeta>]
 docpack doctor [--project <carpeta>]
 docpack catalog [--project <carpeta>]
 docpack --version

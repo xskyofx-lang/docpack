@@ -7,8 +7,26 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/docpack",
-            "args": ["hook", "claude-code"],
+            "args": [
+              "hook",
+              "claude-code"
+            ],
             "timeout": 300
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/docpack",
+            "args": [
+              "hook",
+              "claude-code-session"
+            ],
+            "timeout": 30
           }
         ]
       }

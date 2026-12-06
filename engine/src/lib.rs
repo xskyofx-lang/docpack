@@ -19,6 +19,7 @@ mod paginate;
 mod pdf;
 mod pptx;
 mod render;
+mod sheet_layout;
 mod xlsx;
 mod xlsx_cells;
 mod xlsx_color;
@@ -78,6 +79,11 @@ pub struct Table {
     /// The row of the CSV that holds the column names: 0, or the row below
     /// the title lines a sheet carries above its table.
     pub header_row: usize,
+    /// Each column's name with the bands of merged cells above it ("TABLAS
+    /// (BATCH) / Campo"); empty when the header row alone names them.
+    pub header: Vec<String>,
+    /// The groups its separator rows open.
+    pub groups: Vec<RowGroup>,
     /// A spreadsheet's table: its sheet, the sheet's cell the CSV starts at
     /// (row, column from 0), and whether the sheet is hidden or protected.
     pub sheet: Option<Sheet>,
@@ -92,6 +98,12 @@ pub struct Table {
 /// the sheet and cell when that is a place in the same book.
 #[derive(Debug, Clone, Default)]
 pub struct Link { pub row: usize, pub column: usize, pub target: String, pub sheet: Option<String>, pub cell: Option<String> }
+
+/// Data rows a separator row opens ("ESPECIE 1: PERRO / DATA"): the label, the
+/// row of its first separator, and its first and last data rows (rows of
+/// the CSV from 0).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RowGroup { pub label: String, pub separator: usize, pub first: usize, pub last: usize }
 
 /// The sheet a spreadsheet's table comes from.
 #[derive(Debug, Clone, Default)]
@@ -138,6 +150,9 @@ pub struct Document {
     pub about: About,
     /// The colors the document marks with, how often and on what text.
     pub colors: color::Legend,
+    /// What a fill color means, from the document's own legend: its hex →
+    /// (meaning, the swatch's sheet and cell).
+    pub color_meanings: std::collections::BTreeMap<String, (String, String)>,
     /// The number printed on a page when it is not its place in the file
     /// ("9" on the PDF's page 11): what the document is quoted by.
     pub printed: std::collections::BTreeMap<u32, String>,
@@ -480,7 +495,7 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
         let columns = table.rows.iter().map(Vec::len).max().unwrap_or(0);
         // Its header (the first row, or the row below a sheet's title lines)
         // and every page it covers when more than one.
-        let header: Vec<String> = table.rows.get(table.header_row).map(|r| r.iter().map(|c| c.split_whitespace().collect::<Vec<_>>().join(" ")).collect()).unwrap_or_default();
+        let header: Vec<String> = if !table.header.is_empty() { table.header.clone() } else { table.rows.get(table.header_row).map(|r| r.iter().map(|c| c.split_whitespace().collect::<Vec<_>>().join(" ")).collect()).unwrap_or_default() };
         let header_row = (table.header_row > 0).then_some(table.header_row);
         let pages = (table.pages.len() > 1).then_some(&table.pages);
         let tokens = tokens_estimate(&csv);
@@ -534,8 +549,16 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
             std::fs::write(staging.join(&path), serde_json::to_string(&cells).map_err(|e| e.to_string())?).map_err(io)?;
             (Some(path), Some(table.links.len()))
         };
+        // The groups its separator rows open, beside it: the CSV keeps every
+        // row as the sheet has it.
+        let (groups_file, groups) = if table.groups.is_empty() { (None, None) } else {
+            let path = format!("tablas/{id}.grupos.json");
+            let cells: Vec<serde_json::Value> = table.groups.iter().map(|g| compact(serde_json::json!({"grupo": g.label, "fila_separadora": g.separator, "celda": cell(g.separator, 0), "filas": [g.first, g.last]}))).collect();
+            std::fs::write(staging.join(&path), serde_json::to_string(&cells).map_err(|e| e.to_string())?).map_err(io)?;
+            (Some(path), Some(table.groups.len()))
+        };
         let sheet = table.sheet.as_ref();
-        table_entries.push(compact(serde_json::json!({"id": id, "sheet": sheet.map(|s| &s.name), "origin": cell(0, 0), "hidden": sheet.is_some_and(|s| s.hidden).then_some(true), "protected": sheet.is_some_and(|s| s.protected).then_some(true), "review": review, "review_file": review_file, "title": table.title.trim(), "section": owner.get(&i).cloned(), "page": table.page, "printed_page": table.page.and_then(|p| doc.printed.get(&p)), "pages": pages, "rows": table.rows.len(), "columns": columns, "header": header, "header_row": header_row, "file": file, "tokens_estimate": tokens, "read": query, "check": table.check, "colores": colors, "colores_file": colors_file, "formulas": formulas, "formulas_file": formulas_file, "enlaces": links, "enlaces_file": links_file})));
+        table_entries.push(compact(serde_json::json!({"id": id, "sheet": sheet.map(|s| &s.name), "origin": cell(0, 0), "hidden": sheet.is_some_and(|s| s.hidden).then_some(true), "protected": sheet.is_some_and(|s| s.protected).then_some(true), "review": review, "review_file": review_file, "title": table.title.trim(), "section": owner.get(&i).cloned(), "page": table.page, "printed_page": table.page.and_then(|p| doc.printed.get(&p)), "pages": pages, "rows": table.rows.len(), "columns": columns, "header": header, "header_row": header_row, "file": file, "tokens_estimate": tokens, "read": query, "check": table.check, "colores": colors, "colores_file": colors_file, "formulas": formulas, "formulas_file": formulas_file, "enlaces": links, "enlaces_file": links_file, "grupos": groups, "grupos_file": groups_file})));
     }
     let mut section_entries = Vec::new();
     let mut total = 0u64;
@@ -565,9 +588,12 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
         body.push('\n');
         let tokens = tokens_estimate(&body);
         total += tokens;
+        // What its tables weigh: a sheet's section is a line that points to
+        // its CSV, and an agent picks what to open by these numbers.
+        let in_tables: u64 = section.tables.iter().filter_map(|t| table_entries.get(*t)).map(|t| t["tokens_estimate"].as_u64().unwrap_or(0)).sum();
         std::fs::write(staging.join(&file), &body).map_err(io)?;
         let lines = body.lines().count();
-        section_entries.push(compact(serde_json::json!({"id": id, "title": section.title.trim(), "kind": section.contents.then_some("toc"), "level": section.level, "path": section.path, "page_start": section.page_start, "page_end": section.page_end, "printed_start": printed_start, "printed_end": printed_end, "file": file, "lines": lines, "tables": refs, "figures": figs, "tokens_estimate": tokens, "outline": outline(&body), "parts": parts(&body)})));
+        section_entries.push(compact(serde_json::json!({"id": id, "title": section.title.trim(), "kind": section.contents.then_some("toc"), "level": section.level, "path": section.path, "page_start": section.page_start, "page_end": section.page_end, "printed_start": printed_start, "printed_end": printed_end, "file": file, "lines": lines, "tables": refs, "figures": figs, "tokens_estimate": tokens, "tokens_tablas": (in_tables > 0).then_some(in_tables), "outline": outline(&body), "parts": parts(&body)})));
     }
     total += table_entries.iter().map(|t| t["tokens_estimate"].as_u64().unwrap_or(0)).sum::<u64>();
 
@@ -583,7 +609,14 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
     }
     // The colors the document marks with: a legend to tell "the pink ones"
     // from the purple ones.
-    let legend: Vec<serde_json::Value> = doc.colors.entries().iter().map(|(kind, hex, u)| serde_json::json!({"uso": kind, "color": hex, "nombre": color::name(hex), "veces": u.count, "ejemplos": u.samples})).collect();
+    // What a fill means, when the document has its own legend.
+    let meaning = |kind: &str, hex: &str| (kind == "fondo").then(|| doc.color_meanings.get(hex)).flatten();
+    let legend: Vec<serde_json::Value> = doc.colors.entries().iter().map(|(kind, hex, u)| compact(serde_json::json!({"uso": kind, "color": hex, "nombre": color::name(hex), "veces": u.count, "ejemplos": u.samples,
+        "significado": meaning(kind, hex).map(|m| &m.0), "leyenda_en": meaning(kind, hex).map(|m| &m.1)}))).collect();
+    let meanings: Vec<String> = doc.color_meanings.iter().map(|(hex, (m, at))| format!("{} {hex} = «{m}» ({at})", color::name(hex))).collect();
+    if !meanings.is_empty() {
+        doc.notes.push(format!("El documento trae su leyenda de colores: {}. Está en significado de colores, en este manifiesto y en el índice.", meanings.join("; ")));
+    }
     if !legend.is_empty() {
         let top: Vec<String> = doc.colors.entries().iter().take(6).map(|(kind, hex, u)| format!("{kind} {} {hex} ({} {})", color::name(hex), u.count, if u.count == 1 { "vez" } else { "veces" })).collect();
         doc.notes.push(format!("El documento marca con colores: {}{}. El color de cada celda está en tablas/Tnn.colores.json (el CSV lleva el texto sin color) y el texto marcado de las secciones va entre <span style=\"color:#RRGGBB\"> o <mark style=\"background:#RRGGBB\">; la lista completa, en colores de este manifiesto.", top.join(", "), if legend.len() > 6 { " y más" } else { "" }));
@@ -617,6 +650,7 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
                 _ => {}
             }
             line.push_str(&format!(" · {} tok", n("tokens_estimate").unwrap_or(0)));
+            if let Some(t) = n("tokens_tablas") { line.push_str(&format!(" + {t} tok en tablas")) }
             let (t, p) = (count("tables"), count("parts"));
             if t > 0 { line.push_str(&format!(" · {t} {}", if t == 1 { "tabla" } else { "tablas" })) }
             if p > 0 { line.push_str(&format!(" · {p} partes")) }
@@ -659,7 +693,10 @@ fn write_pack(dir: &Path, source: &Path, bytes: &[u8], sha: &str, mut doc: Docum
     };
     let file_name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let index = serde_json::json!({
-        "colores": (!legend.is_empty()).then(|| doc.colors.entries().iter().map(|(kind, hex, u)| format!("{kind} {} {hex} ×{}", color::name(hex), u.count)).collect::<Vec<_>>()),
+        "colores": (!legend.is_empty()).then(|| doc.colors.entries().iter().map(|(kind, hex, u)| match meaning(kind, hex) {
+            Some((m, _)) => format!("{kind} {} {hex} ×{} = {m}", color::name(hex), u.count),
+            None => format!("{kind} {} {hex} ×{}", color::name(hex), u.count),
+        }).collect::<Vec<_>>()),
         "document": file_name, "kind": doc.kind, "pages": doc.pages,
         "how_to_read": how,
         "sections": listed,

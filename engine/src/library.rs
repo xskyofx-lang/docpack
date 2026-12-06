@@ -376,6 +376,128 @@ fn missing<T: Eq + std::hash::Hash + Clone>(a: &[T], b: &[T]) -> Vec<T> {
 /// are always whole.
 const ROWS_SHOWN: usize = 20;
 
+/// A comparison of tables row by row by a key column (a layout's field
+/// name): which keys only one side has and which columns differ.
+#[derive(Debug, Clone, Default)]
+pub struct Keyed {
+    /// The key column, by its name in the header (its last part is enough:
+    /// "Campo" for "EXPEDIENTE / Campo").
+    pub key: String,
+    /// The columns to compare; empty compares every column both name.
+    pub columns: Vec<String>,
+    /// The tables to compare ("T03", or "T03:T05" for T03 of a with T05 of
+    /// b); else the tables of the same sheet or title.
+    pub tables: Option<(String, String)>,
+    /// Compare without the group of each row: two versions that number
+    /// their groups apart ("USO 1" in one, "USO 3" in the other).
+    pub without_groups: bool,
+}
+
+/// A table of a pack for a keyed comparison: its column names, its data
+/// rows and the group of each.
+struct KeyedTable { id: String, name: String, header: Vec<String>, rows: Vec<(usize, String, Vec<String>)> }
+
+fn keyed_tables(dir: &Path) -> Result<Vec<KeyedTable>, String> {
+    let list = read_json(&dir.join("tablas").join("index.json")).and_then(|v| v.as_array().cloned()).ok_or_else(|| format!("{} no es un pack con tablas", dir.display()))?;
+    let mut out = Vec::new();
+    for t in list {
+        let Some(file) = t["file"].as_str() else { continue };
+        let rows = std::fs::read_to_string(dir.join(file)).map(|c| csv_rows(&c)).unwrap_or_default();
+        let header: Vec<String> = t["header"].as_array().map(|h| h.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
+        let header_row = t["header_row"].as_u64().unwrap_or(0) as usize;
+        let groups: Vec<(usize, usize, String)> = t["grupos_file"].as_str().and_then(|f| read_json(&dir.join(f))).and_then(|v| v.as_array().cloned()).unwrap_or_default().iter()
+            .map(|g| (g["filas"][0].as_u64().unwrap_or(0) as usize, g["filas"][1].as_u64().unwrap_or(0) as usize, g["grupo"].as_str().unwrap_or("").to_string())).collect();
+        // With groups, the data are the rows they hold; without, every row
+        // below the names.
+        let data: Vec<(usize, String, Vec<String>)> = rows.into_iter().enumerate().filter(|(r, row)| *r > header_row && row.iter().any(|c| !c.trim().is_empty()))
+            .filter_map(|(r, row)| match groups.iter().find(|g| (g.0..=g.1).contains(&r)) {
+                Some(g) => Some((r, g.2.clone(), row)),
+                None if groups.is_empty() => Some((r, String::new(), row)),
+                None => None,
+            }).collect();
+        let name = t["sheet"].as_str().or(t["title"].as_str()).unwrap_or("").to_string();
+        out.push(KeyedTable { id: t["id"].as_str().unwrap_or("").to_string(), name, header, rows: data });
+    }
+    Ok(out)
+}
+
+/// The column a name means: its whole name, else the last part of it after
+/// the bands ("Campo" for "EXPEDIENTE / Campo"), the first that matches.
+fn column_named(header: &[String], name: &str) -> Option<usize> {
+    let want = fold(name);
+    header.iter().position(|h| fold(h) == want).or_else(|| header.iter().position(|h| fold(h.rsplit(" / ").next().unwrap_or("")) == want))
+}
+
+/// Tables of `a` and `b` compared row by row by a key column: keys only in
+/// one of them, and the columns whose values differ. A key is the group of
+/// its row (unless `without_groups`) and its value; one repeated within a
+/// group (FILLER) is matched by its order.
+pub fn diff_keyed(a: &Path, b: &Path, how: &Keyed) -> Result<Value, String> {
+    let (ta, tb) = (keyed_tables(a)?, keyed_tables(b)?);
+    let find = |list: &[KeyedTable], id: &str| list.iter().position(|t| t.id.eq_ignore_ascii_case(id)).ok_or_else(|| format!("No hay tabla {id}. Tablas: {}", list.iter().map(|t| format!("{} ({})", t.id, t.name)).collect::<Vec<_>>().join(", ")));
+    let pairs: Vec<(usize, usize)> = match &how.tables {
+        Some((x, y)) => vec![(find(&ta, x)?, find(&tb, y)?)],
+        None => pair(&ta.iter().map(|t| fold(&t.name)).collect::<Vec<_>>(), &tb.iter().map(|t| fold(&t.name)).collect::<Vec<_>>()).0,
+    };
+    let mut compared = Vec::new();
+    let mut skipped = Vec::new();
+    for (i, j) in pairs {
+        let (x, y) = (&ta[i], &tb[j]);
+        let (Some(kx), Some(ky)) = (column_named(&x.header, &how.key), column_named(&y.header, &how.key)) else {
+            skipped.push(json!({"a": x.id, "b": y.id, "motivo": format!("una de las dos no tiene la columna «{}»", how.key)}));
+            continue;
+        };
+        // The columns to compare, by the name each table gives them.
+        let names: Vec<String> = if how.columns.is_empty() {
+            x.header.iter().enumerate().filter(|(c, h)| *c != kx && !h.trim().is_empty()).map(|(_, h)| h.clone()).filter(|h| column_named(&y.header, h).is_some()).collect()
+        } else { how.columns.clone() };
+        let columns: Vec<(String, usize, usize)> = names.iter().filter_map(|n| Some((n.clone(), column_named(&x.header, n)?, column_named(&y.header, n)?))).collect();
+        let missing_columns: Vec<&String> = names.iter().filter(|n| !columns.iter().any(|c| &c.0 == *n)).collect();
+        fn keyed<'t>(t: &'t KeyedTable, k: usize, how: &Keyed) -> Vec<((String, String, usize), usize, String, &'t Vec<String>)> {
+            let mut seen: HashMap<(String, String), usize> = HashMap::new();
+            let mut out = Vec::new();
+            for (r, group, row) in &t.rows {
+                let value = row.get(k).map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+                // No key, or the names said again: not a row to compare.
+                if value.is_empty() || fold(&value) == fold(t.header[k].rsplit(" / ").next().unwrap_or("")) { continue }
+                let g = if how.without_groups { String::new() } else { fold(group) };
+                let n = seen.entry((g.clone(), fold(&value))).or_default();
+                *n += 1;
+                out.push(((g, fold(&value), *n), *r, if how.without_groups { String::new() } else { group.clone() }, row));
+            }
+            out
+        }
+        let (rx, ry) = (keyed(x, kx, how), keyed(y, ky, how));
+        let index_b: HashMap<&(String, String, usize), usize> = ry.iter().enumerate().map(|(n, e)| (&e.0, n)).collect();
+        let index_a: HashMap<&(String, String, usize), usize> = rx.iter().enumerate().map(|(n, e)| (&e.0, n)).collect();
+        let shown = |e: &((String, String, usize), usize, String, &Vec<String>), k: usize| crate::compact(json!({"grupo": (!e.2.is_empty()).then_some(&e.2), "clave": e.3.get(k), "fila": e.1}));
+        let only_a: Vec<Value> = rx.iter().filter(|e| !index_b.contains_key(&e.0)).map(|e| shown(e, kx)).collect();
+        let only_b: Vec<Value> = ry.iter().filter(|e| !index_a.contains_key(&e.0)).map(|e| shown(e, ky)).collect();
+        let (mut different, mut same) = (Vec::new(), 0usize);
+        for e in &rx {
+            let Some(&n) = index_b.get(&e.0) else { continue };
+            let f = &ry[n];
+            let mut all_same = true;
+            for (name, cx, cy) in &columns {
+                let clean = |row: &Vec<String>, c: usize| row.get(c).map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+                let (va, vb) = (clean(e.3, *cx), clean(f.3, *cy));
+                if va != vb {
+                    all_same = false;
+                    different.push(crate::compact(json!({"grupo": (!e.2.is_empty()).then_some(&e.2), "clave": e.3.get(kx), "columna": name, "a": va, "b": vb, "fila_a": e.1, "fila_b": f.1})));
+                }
+            }
+            if all_same { same += 1 }
+        }
+        compared.push(json!({
+            "a": x.id, "b": y.id, "tabla_a": x.name, "tabla_b": y.name, "clave": [&x.header[kx], &y.header[ky]],
+            "columnas": columns.iter().map(|c| &c.0).collect::<Vec<_>>(), "columnas_que_falta": (!missing_columns.is_empty()).then_some(missing_columns),
+            "solo_en_a": only_a, "solo_en_b": only_b, "distintos": different, "iguales": same,
+        }));
+    }
+    if compared.is_empty() && skipped.is_empty() { return Err("No hay tablas que comparar: ninguna hoja de a se llama como una de b. Dilas con tables (T03:T05).".into()) }
+    Ok(json!({"a": name_of(a), "b": name_of(b), "filas": "desde 0, como en el CSV", "sin_grupos": how.without_groups.then_some(true), "tablas": compared, "omitidas": skipped}))
+}
+
 /// What changed from the pack `a` to the pack `b`: sections added, removed or
 /// with different text (matched by title), and tables added, removed or with
 /// different rows (matched by title and header).
@@ -554,6 +676,12 @@ pub fn read(pack: &Path, what: &Read) -> Result<String, String> {
             let Some(cells) = table[key].as_str().and_then(|f| read_json(&pack.join(f))).and_then(|v| v.as_array().cloned()) else { continue };
             let picked: Vec<&Value> = cells.iter().filter(|c| c["fila"].as_u64().is_some_and(|f| chosen.contains(&(f as usize)))).collect();
             if !picked.is_empty() { out.push_str(&format!("\n{label} (fila y columna desde 0, como en el CSV):\n{}\n", serde_json::to_string(&picked).unwrap_or_default())) }
+        }
+        // The groups the rows shown belong to ("ESPECIE 1: PERRO / DATA").
+        if let Some(groups) = table["grupos_file"].as_str().and_then(|f| read_json(&pack.join(f))).and_then(|v| v.as_array().cloned()) {
+            let within = |g: &Value| { let (a, b) = (g["filas"][0].as_u64().unwrap_or(0) as usize, g["filas"][1].as_u64().unwrap_or(0) as usize); chosen.iter().any(|r| (a..=b).contains(r)) };
+            let picked: Vec<&Value> = groups.iter().filter(|g| within(g)).collect();
+            if !picked.is_empty() { out.push_str(&format!("\nGrupos (filas desde 0, como en el CSV):\n{}\n", serde_json::to_string(&picked).unwrap_or_default())) }
         }
         return Ok(out);
     }

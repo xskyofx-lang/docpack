@@ -328,6 +328,7 @@ cargo install --git https://github.com/xskyofx-lang/docpack docpack --locked
 | `docpack guide` | How to audit many documents with DocPack: for an agent (also the MCP tool `docpack_guide`) |
 | `docpack find --color pink` | What the documents mark in that color: name in English or Spanish (`pink`, `rosa`) or hex (`--color FF00FF`) |
 | `docpack diff <old> <new>` | What changed between two versions: sections and table rows |
+| `docpack diff <a> <b> --clave <column> [--columnas A,B]` | Two layouts field by field, within each group: only in one, and values that differ |
 | `docpack doctor` | Half-built or outdated packs, foreign files and documents with no pack |
 | `docpack catalog` | Rewrites `docpack/index.json` (it also updates with every pack) |
 | `docpack mcp` | MCP server over stdio: `docpack_build`, `docpack_read`, `docpack_text`, `docpack_find`, `docpack_diff`, `docpack_coverage`, `docpack_guide`, `docpack_catalog`, `docpack_doctor` |

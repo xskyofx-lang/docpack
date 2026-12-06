@@ -1,5 +1,30 @@
 # Cambios
 
+## 0.4.15
+
+- Encabezado de las hojas de Excel: la fila de nombres de columna ya no es
+  la primera con dos celdas (el título de la hoja), sino la
+  primera tan llena como las filas de la tabla. Las bandas de celdas
+  combinadas sobre los nombres se suman a cada columna («EXPEDIENTE /
+  Campo») y las líneas de título quedan en `title`.
+- Filas de grupo: una fila con un solo texto en la primera columna («USO 1:
+  AMEX», «DATA») abre un grupo de las filas siguientes; van en
+  `tablas/Tnn.grupos.json` con sus filas, y `read` de una tabla dice el grupo
+  de las filas mostradas.
+- `docpack diff --clave <columna>` (y `key` en `docpack_diff`): compara dos
+  tablas campo por campo dentro de cada grupo y devuelve solo las
+  diferencias: claves que solo tiene una y valores distintos de
+  `--columnas`. `--tabla T06:T07` empareja dos tablas y `--sin-grupo` ignora
+  el grupo cuando las versiones los numeran distinto.
+- La sección de una hoja dice en `tokens_tablas` lo que pesa su tabla: antes
+  solo decía lo que pesa su línea (59 tokens para una tabla de 10 000).
+- Leyenda de colores del libro: si una hoja tiene celdas de color sin texto
+  junto a una descripción, en columna y cada una de un color, el manifest y
+  el índice dicen el `significado` de ese color y la celda de la leyenda.
+- El plugin avisa al empezar la sesión si el `docpack` de la terminal es de
+  otra versión que el plugin (una instalación con install.ps1 no se
+  actualiza con el plugin), con la ruta del que sí corresponde.
+
 ## 0.4.14
 
 - Un libro de Excel con una celda de error que el lector no conoce ya no se

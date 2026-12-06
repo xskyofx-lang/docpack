@@ -102,12 +102,16 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "docpack_diff",
-            "description": "Compare two versions of a document (or their packs): sections added, removed or changed, with the lines that changed, and tables with different rows.",
+            "description": "Compare two versions of a document (or their packs): sections added, removed or changed, with the lines that changed, and tables with different rows. With key, compare tables row by row by that column (a layout's field name): keys only in one, and the columns whose values differ, each row with its group.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "old": { "type": "string", "description": "Old document, or its pack name or folder" },
                     "new": { "type": "string", "description": "New document, or its pack name or folder" },
+                    "key": { "type": "string", "description": "Key column to compare tables row by row (its header name; the last part after ' / ' is enough)" },
+                    "columns": { "type": "array", "items": { "type": "string" }, "description": "With key: the columns to compare (default: every column both tables name)" },
+                    "tables": { "type": "string", "description": "With key: T03, or T03:T05 for T03 of old with T05 of new (default: tables of the same sheet)" },
+                    "ignore_groups": { "type": "boolean", "description": "With key: match rows without their group (versions that number their groups apart)" },
                     "project": project
                 },
                 "required": ["old", "new"]
@@ -209,7 +213,16 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
                 let path = Path::new(given);
                 if path.is_relative() && !path.exists() { proj.join(path).to_string_lossy().into_owned() } else { given.to_string() }
             };
-            let diff = library::diff(&pack_of(&proj, &local(old), &opts), &pack_of(&proj, &local(new), &opts))?;
+            let (a, b) = (pack_of(&proj, &local(old), &opts), pack_of(&proj, &local(new), &opts));
+            let diff = match args.get("key").and_then(Value::as_str) {
+                Some(key) => library::diff_keyed(&a, &b, &library::Keyed {
+                    key: key.to_string(),
+                    columns: args.get("columns").and_then(Value::as_array).map(|c| c.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
+                    tables: args.get("tables").and_then(Value::as_str).map(|t| match t.split_once(':') { Some((x, y)) => (x.to_string(), y.to_string()), None => (t.to_string(), t.to_string()) }),
+                    without_groups: args.get("ignore_groups").and_then(Value::as_bool).unwrap_or(false),
+                })?,
+                None => library::diff(&a, &b)?,
+            };
             Ok(serde_json::to_string_pretty(&diff).unwrap_or_default())
         }
         "docpack_coverage" => {

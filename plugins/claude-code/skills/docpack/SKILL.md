@@ -41,7 +41,14 @@ saying a requirement is met.
    - Then only the `secciones/*.md` the question needs, and of them only the
      tables (`tablas/Tnn.csv`) and figures they reference. `tablas/index.json`
      gives each table's title, header, page (and `pages` when it goes on across
-     pages), so you can pick a table without opening it. A table with a
+     pages), so you can pick a table without opening it. In a spreadsheet,
+     `header_row` is the CSV row with the column names (title lines above it
+     go to `title`), and when bands of merged cells sit over the names,
+     `header` joins them ("EXPEDIENTE / Campo"). Rows that only open a
+     group ("ESPECIE 1: PERRO", then "DATA") are in `Tnn.grupos.json` (`grupos_file`),
+     each group with its data rows: the same field under two groups is two
+     rows, not a repeat. A sheet's section is one line pointing to its CSV:
+     its `tokens_tablas` is what reading the table costs. A table with a
      `check` field holds another table's caption among its cells: compare it
      with its page image before quoting it.
    - A long section lists `parts` (line ranges with their first line, or the
@@ -54,7 +61,8 @@ saying a requirement is met.
      rows): filter or summarize its CSV with a script; do not read it whole.
    - **Colors.** When the document marks things with color (an item in red
      that does not apply, a gray row not delivered yet, "test only the pink
-     ones"), `manifest.json` → `colores` is its legend: each color with its
+     ones"), `manifest.json` → `colores` is its legend (and `significado`,
+     when the document has its own legend of colors): each color with its
      name (rojo, rosa, morado, gris…), hex value, use (texto, fondo,
      resaltado), count and examples; `index.json` → `colores` lists them in
      short. A table with colors names `colores_file` in `tablas/index.json`:
@@ -111,6 +119,14 @@ saying a requirement is met.
    docpack diff "<old document or pack>" "<new document or pack>" --project "<project folder>"
    ```
    It lists sections added, removed or changed and tables with different rows.
+   To compare two layouts field by field (two versions, or two countries),
+   add `--clave <column>` (its name in `header`; the last part after ` / `
+   is enough), and `--columnas TIPO,LONG` to compare only those, `--tabla
+   T06:T07` to pair two tables, `--sin-grupo` when the versions number their
+   groups apart. Only the differences come back: keys only in one, and the
+   values that differ, each with its group and rows.
+   If a session note says the `docpack` of the terminal is another version
+   than the plugin, use the path it gives.
 5. **Cite where things come from**: section title and page (sections carry
    their pages, and PDF text keeps `<!-- página N -->` markers); for a table,
    its id and title. A marker such as `<!-- página 11 · impresa 9 -->` means

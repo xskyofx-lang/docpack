@@ -543,6 +543,7 @@ salida es un JSON con la ruta del pack y sus números.
 | `docpack guide` | Cómo auditar muchos documentos con DocPack: para el agente (también la herramienta MCP `docpack_guide`) |
 | `docpack find --color rosa` | Lo que el documento marca en ese color: el nombre en español o en inglés (`rosa`, `pink`) o el hex (`--color FF00FF`); las celdas y los pedazos de texto, con o sin texto a buscar |
 | `docpack diff diseno_v1.3.docx diseno_v1.4.docx` | Qué cambió entre dos versiones: secciones y filas de tablas |
+| `docpack diff layout_v1.xlsx layout_v2.xlsx --clave Campo --columnas TIPO,LONG` | Dos layouts campo por campo, dentro de cada grupo: solo en uno y valores distintos |
 | `docpack doctor` | Packs a medias o desactualizados, archivos ajenos en `docpack/` y documentos sin pack |
 | `docpack catalog` | Rehace `docpack/index.json` (se actualiza solo con cada pack) |
 | `docpack mcp` | Servidor MCP por stdio con `docpack_build`, `docpack_read`, `docpack_text`, `docpack_find`, `docpack_diff`, `docpack_coverage`, `docpack_guide`, `docpack_catalog` y `docpack_doctor` |

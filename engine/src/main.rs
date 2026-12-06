@@ -4,11 +4,12 @@
 //! docpack coverage <requisitos.txt|json> [--limit 3] [--pack <nombre>] [--in tablas|texto] [--project <carpeta>]
 //! docpack guide              (how to audit many documents with DocPack)
 //! docpack find "<texto>" [--project <carpeta>] [--limit N]
-//! docpack diff <pack o documento> <pack o documento> [--project <carpeta>]
+//! docpack diff <pack o documento> <pack o documento> [--clave <columna> [--columnas A,B] [--tabla T03[:T05]] [--sin-grupo]] [--project <carpeta>]
 //! docpack doctor [--project <carpeta>]
 //! docpack catalog [--project <carpeta>]
 //! docpack mcp                 (MCP stdio server; JSON-RPC 2.0)
 //! docpack hook claude-code   (PreToolUse hook for Claude Code; JSON on stdin)
+//! docpack hook claude-code-session   (SessionStart hook: warns of another docpack on PATH)
 //! docpack --version
 mod claude_code;
 mod mcp;
@@ -23,7 +24,7 @@ const USAGE: &str = "Uso:
   docpack coverage <requisitos.txt o .json> [--limit 3] [--pack <nombre>] [--in tablas|texto] [--project <carpeta>]
   docpack guide
   docpack find \"<texto>\" [--project <carpeta>] [--limit N] [--pack <nombre>] [--in tablas|texto] [--color <nombre o RRGGBB>]
-  docpack diff <pack o documento> <pack o documento> [--project <carpeta>]
+  docpack diff <pack o documento> <pack o documento> [--clave <columna> [--columnas A,B] [--tabla T03[:T05]] [--sin-grupo]] [--project <carpeta>]
   docpack doctor [--project <carpeta>]
   docpack catalog [--project <carpeta>]
   docpack mcp
@@ -46,6 +47,7 @@ fn main() {
         Some("mcp") => mcp::serve(),
         Some("hook") => match args.get(1).map(String::as_str) {
             Some("claude-code") => claude_code::hook(),
+            Some("claude-code-session") => claude_code::session_start(),
             _ => { eprintln!("{USAGE}"); 2 }
         },
         Some("--version") | Some("-V") | Some("version") => { println!("docpack {}", docpack::VERSION); 0 }
@@ -166,10 +168,22 @@ fn pack_of(project: &Path, given: &str, options: &Options) -> PathBuf {
 }
 
 fn cmd_diff(args: &[String]) -> i32 {
-    let args = parsed!(args, &["project"], &[]);
+    let args = parsed!(args, &["project", "clave", "columnas", "tabla"], &["sin-grupo"]);
     let [a, b] = args.words.as_slice() else { eprintln!("Faltan las dos versiones\n{USAGE}"); return 2 };
     let (project, options) = (project(&args), Options { in_project: args.flags.contains_key("project"), ..Options::default() });
-    match library::diff(&pack_of(&project, a, &options), &pack_of(&project, b, &options)) { Ok(d) => print_json(&d), Err(e) => fail(e) }
+    let (a, b) = (pack_of(&project, a, &options), pack_of(&project, b, &options));
+    // By a key column, the rows of two tables; without one, the whole packs.
+    let result = match args.flags.get("clave") {
+        Some(key) => library::diff_keyed(&a, &b, &library::Keyed {
+            key: key.clone(),
+            columns: args.flags.get("columnas").map(|c| c.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default(),
+            tables: args.flags.get("tabla").map(|t| match t.split_once(':') { Some((x, y)) => (x.to_string(), y.to_string()), None => (t.clone(), t.clone()) }),
+            without_groups: args.flags.contains_key("sin-grupo"),
+        }),
+        None if args.flags.keys().any(|k| matches!(k.as_str(), "columnas" | "tabla" | "sin-grupo")) => Err("--columnas, --tabla y --sin-grupo van con --clave".into()),
+        None => library::diff(&a, &b),
+    };
+    match result { Ok(d) => print_json(&d), Err(e) => fail(e) }
 }
 
 fn cmd_doctor(args: &[String]) -> i32 {
