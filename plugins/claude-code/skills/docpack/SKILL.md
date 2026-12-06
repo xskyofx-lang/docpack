@@ -45,7 +45,7 @@ saying a requirement is met.
      `header_row` is the CSV row with the column names (title lines above it
      go to `title`), and when bands of merged cells sit over the names,
      `header` joins them ("EXPEDIENTE / Campo"). Rows that only open a
-     group ("ESPECIE 1: PERRO", then "DATA") are in `Tnn.grupos.json` (`grupos_file`),
+     group ("ESPECIE 1: PERRO", then "DATOS") are in `Tnn.grupos.json` (`grupos_file`),
      each group with its data rows: the same field under two groups is two
      rows, not a repeat. A sheet's section is one line pointing to its CSV:
      its `tokens_tablas` is what reading the table costs. A table with a

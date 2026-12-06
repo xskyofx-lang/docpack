@@ -79,8 +79,8 @@ pub struct Table {
     /// The row of the CSV that holds the column names: 0, or the row below
     /// the title lines a sheet carries above its table.
     pub header_row: usize,
-    /// Each column's name with the bands of merged cells above it ("TABLAS
-    /// (BATCH) / Campo"); empty when the header row alone names them.
+    /// Each column's name with the bands of merged cells above it ("EXPEDIENTE
+    /// / Campo"); empty when the header row alone names them.
     pub header: Vec<String>,
     /// The groups its separator rows open.
     pub groups: Vec<RowGroup>,
@@ -99,7 +99,7 @@ pub struct Table {
 #[derive(Debug, Clone, Default)]
 pub struct Link { pub row: usize, pub column: usize, pub target: String, pub sheet: Option<String>, pub cell: Option<String> }
 
-/// Data rows a separator row opens ("ESPECIE 1: PERRO / DATA"): the label, the
+/// Data rows a separator row opens ("ESPECIE 1: PERRO / DATOS"): the label, the
 /// row of its first separator, and its first and last data rows (rows of
 /// the CSV from 0).
 #[derive(Debug, Clone, Default, PartialEq)]

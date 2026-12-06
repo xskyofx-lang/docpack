@@ -127,7 +127,7 @@ it:
 - `Tnn.colores.json`: the cells marked with color.
 - `Tnn.enlaces.json`: the cells with a hyperlink, with their text and where
   they go; a link to another sheet names its sheet, cell and table.
-- `Tnn.grupos.json`: the groups separator rows open ("ESPECIE 1: PERRO / DATA")
+- `Tnn.grupos.json`: the groups separator rows open ("ESPECIE 1: PERRO / DATOS")
   and their data rows. Compare layouts with `docpack_diff` and `key`: by
   field and group, only the differences.
 

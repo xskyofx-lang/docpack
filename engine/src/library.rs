@@ -389,7 +389,7 @@ pub struct Keyed {
     /// b); else the tables of the same sheet or title.
     pub tables: Option<(String, String)>,
     /// Compare without the group of each row: two versions that number
-    /// their groups apart ("USO 1" in one, "USO 3" in the other).
+    /// their groups apart ("ESPECIE 1" in one, "ESPECIE 3" in the other).
     pub without_groups: bool,
 }
 
@@ -677,7 +677,7 @@ pub fn read(pack: &Path, what: &Read) -> Result<String, String> {
             let picked: Vec<&Value> = cells.iter().filter(|c| c["fila"].as_u64().is_some_and(|f| chosen.contains(&(f as usize)))).collect();
             if !picked.is_empty() { out.push_str(&format!("\n{label} (fila y columna desde 0, como en el CSV):\n{}\n", serde_json::to_string(&picked).unwrap_or_default())) }
         }
-        // The groups the rows shown belong to ("ESPECIE 1: PERRO / DATA").
+        // The groups the rows shown belong to ("ESPECIE 1: PERRO / DATOS").
         if let Some(groups) = table["grupos_file"].as_str().and_then(|f| read_json(&pack.join(f))).and_then(|v| v.as_array().cloned()) {
             let within = |g: &Value| { let (a, b) = (g["filas"][0].as_u64().unwrap_or(0) as usize, g["filas"][1].as_u64().unwrap_or(0) as usize); chosen.iter().any(|r| (a..=b).contains(r)) };
             let picked: Vec<&Value> = groups.iter().filter(|g| within(g)).collect();

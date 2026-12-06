@@ -7,8 +7,8 @@
   primera tan llena como las filas de la tabla. Las bandas de celdas
   combinadas sobre los nombres se suman a cada columna («EXPEDIENTE /
   Campo») y las líneas de título quedan en `title`.
-- Filas de grupo: una fila con un solo texto en la primera columna («USO 1:
-  AMEX», «DATA») abre un grupo de las filas siguientes; van en
+- Filas de grupo: una fila con un solo texto en la primera columna («ESPECIE 1:
+  PERRO», «DATOS») abre un grupo de las filas siguientes; van en
   `tablas/Tnn.grupos.json` con sus filas, y `read` de una tabla dice el grupo
   de las filas mostradas.
 - `docpack diff --clave <columna>` (y `key` en `docpack_diff`): compara dos

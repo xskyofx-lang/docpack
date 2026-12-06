@@ -23,15 +23,15 @@ fn layout(bank_len: &str) -> Vec<u8> {
         vec![("FICHA DE INGRESO", None), ("", None), ("", None), ("EXPEDIENTE", None)],
         vec![("CAMPOS", None), ("TIPO", None), ("LONG", None), ("Tabla", None), ("Campo", None)],
         vec![("ESPECIE 1: PERRO", None)],
-        vec![("DATA", None)],
-        vec![("transaction id", None), ("X", None), ("15", None), ("txn", None), ("chip", None)],
-        vec![("lote de vacuna", None), ("X", None), ("12", None), ("txn", None), ("lote", None)],
+        vec![("DATOS", None)],
+        vec![("microchip", None), ("X", None), ("15", None), ("mascota", None), ("chip", None)],
+        vec![("lote de vacuna", None), ("X", None), ("12", None), ("mascota", None), ("lote", None)],
         vec![],
         vec![("ESPECIE 2: GATO", None)],
         vec![("CAMPOS", None), ("TIPO", None), ("LONG", None), ("Tabla", None), ("Campo", None)],
-        vec![("DATA", None)],
-        vec![("lote de vacuna", None), ("X", None), (bank_len, None), ("txn", None), ("lote", None)],
-        vec![("veterinario", Some(1)), ("X", Some(1)), ("2", Some(1)), ("txn", Some(1)), ("mac", Some(1))],
+        vec![("DATOS", None)],
+        vec![("lote de vacuna", None), ("X", None), (bank_len, None), ("mascota", None), ("lote", None)],
+        vec![("veterinario", Some(1)), ("X", Some(1)), ("2", Some(1)), ("mascota", Some(1)), ("vet", Some(1))],
     ];
     // The legend, beside the table: words on no color, then the swatch.
     rows.push(vec![]);
@@ -77,7 +77,7 @@ fn the_pack_knows_the_names_their_bands_the_groups_and_the_legend() {
     assert_eq!(table["title"], "VACUNAS 06 · FICHA :", "the title lines, without the sheet's name again");
     let groups = json(pack.join(table["grupos_file"].as_str().unwrap()));
     let got: Vec<(&str, u64, u64)> = groups.as_array().unwrap().iter().map(|g| (g["grupo"].as_str().unwrap(), g["filas"][0].as_u64().unwrap(), g["filas"][1].as_u64().unwrap())).collect();
-    assert_eq!(got, [("ESPECIE 1: PERRO / DATA", 6, 7), ("ESPECIE 2: GATO / DATA", 12, 13)]);
+    assert_eq!(got, [("ESPECIE 1: PERRO / DATOS", 6, 7), ("ESPECIE 2: GATO / DATOS", 12, 13)]);
     // A sheet's section is a line; what it weighs is its table.
     let index = json(pack.join("index.json"));
     let section = index["sections"].as_array().unwrap().iter().find(|s| s["tables"][0] == "T01").expect("its section");
@@ -101,7 +101,7 @@ fn two_versions_compared_by_field_within_each_group() {
     let d = library::diff_keyed(&a, &b, &how).unwrap();
     let table = &d["tablas"][0];
     // The same field under the other use is another row, not a change.
-    assert_eq!(table["distintos"], serde_json::json!([{"grupo": "ESPECIE 2: GATO / DATA", "clave": "lote de vacuna", "columna": "LONG", "a": "15", "b": "16", "fila_a": 12, "fila_b": 12}]));
+    assert_eq!(table["distintos"], serde_json::json!([{"grupo": "ESPECIE 2: GATO / DATOS", "clave": "lote de vacuna", "columna": "LONG", "a": "15", "b": "16", "fila_a": 12, "fila_b": 12}]));
     assert_eq!(table["solo_en_a"], serde_json::json!([]));
     assert_eq!(table["iguales"], 3);
     // A key no table has is said, not guessed.

@@ -91,7 +91,7 @@ fn header_row(rows: &[Vec<String>], merges: &[Merge]) -> usize {
 }
 
 /// Rows with a single text in the first column open a group ("ESPECIE 1: PERRO",
-/// then "DATA"): separators with no data between them add up, and the next
+/// then "DATOS"): separators with no data between them add up, and the next
 /// one after data starts over. A row equal to the names repeats them. When
 /// they open more groups than there are data rows, they are data (a list
 /// with the other columns mostly empty), not separators.
@@ -193,29 +193,29 @@ mod tests {
     #[test]
     fn names_below_a_title_and_bands_of_merged_cells() {
         let rows = grid(&[
-            &["Layout:", "DESC", "", "", "", "RETORNO"],
+            &["Formato:", "FICHA", "", "", "", "SALIDA"],
             &[],
-            &["ARCHIVO", "", "", "TABLAS", "", ""],
-            &["", "", "", "Todos", "", ""],
+            &["INGRESO", "", "", "EXPEDIENTE", "", ""],
+            &["", "", "", "Clínica", "", ""],
             &["", "TIPO", "LONG", "Base", "Tabla", "Campo"],
-            &["DESC-SITE", "9(1)", "1", "txn", "compra", "id_site"],
-            &["DESC-SEQ", "9(7)", "7", "txn", "compra", "seq"],
+            &["FICHA-CLINICA", "9(1)", "1", "mascota", "consulta", "id_clinica"],
+            &["FICHA-FOLIO", "9(7)", "7", "mascota", "consulta", "folio"],
         ]);
         let merges = [Merge { top: 2, left: 0, bottom: 2, right: 2 }, Merge { top: 2, left: 3, bottom: 2, right: 5 }, Merge { top: 3, left: 3, bottom: 3, right: 5 }];
         let l = layout(&rows, &merges);
         assert_eq!(l.header_row, 4);
-        assert_eq!(l.header, ["ARCHIVO", "ARCHIVO / TIPO", "ARCHIVO / LONG", "TABLAS / Todos / Base", "TABLAS / Todos / Tabla", "TABLAS / Todos / Campo"]);
-        assert_eq!(l.title, ["Layout:", "DESC", "RETORNO"]);
+        assert_eq!(l.header, ["INGRESO", "INGRESO / TIPO", "INGRESO / LONG", "EXPEDIENTE / Clínica / Base", "EXPEDIENTE / Clínica / Tabla", "EXPEDIENTE / Clínica / Campo"]);
+        assert_eq!(l.title, ["Formato:", "FICHA", "SALIDA"]);
     }
 
     #[test]
     fn a_title_merged_alone_is_not_a_band() {
-        let rows = grid(&[&["", "VACUNAS 03", "", ""], &["ARCHIVO", "", "Campo", ""], &["CAMPOS", "TIPO", "", "TAG"], &["a", "b", "c", "d"], &["e", "f", "g", "h"]]);
+        let rows = grid(&[&["", "VACUNAS 03", "", ""], &["INGRESO", "", "Campo", ""], &["CAMPOS", "TIPO", "", "TAG"], &["a", "b", "c", "d"], &["e", "f", "g", "h"]]);
         // The title over B:D, the bands A:B and C (merged down over the names).
         let merges = [Merge { top: 0, left: 1, bottom: 0, right: 3 }, Merge { top: 1, left: 0, bottom: 1, right: 1 }, Merge { top: 1, left: 2, bottom: 2, right: 2 }, Merge { top: 1, left: 3, bottom: 1, right: 3 }];
         let l = layout(&rows, &merges);
         assert_eq!(l.header_row, 2);
-        assert_eq!(l.header, ["ARCHIVO / CAMPOS", "ARCHIVO / TIPO", "Campo", "TAG"]);
+        assert_eq!(l.header, ["INGRESO / CAMPOS", "INGRESO / TIPO", "Campo", "TAG"]);
         assert_eq!(l.title, ["VACUNAS 03"]);
     }
 
@@ -229,13 +229,13 @@ mod tests {
     fn separator_rows_open_groups_that_add_up() {
         let rows = grid(&[
             &["CAMPOS", "TIPO", "LONG"],
-            &["HEADER"], &["FECHA", "N", "6"], &["SEQ", "N", "7"],
-            &[], &["ESPECIE 1: PERRO"], &["CAMPOS", "TIPO", "LONG"], &["DATA"], &["lote", "A", "12"], &["rrn", "A", "12"],
-            &["ESPECIE 2: GATO"], &["DATA"], &["lote", "A", "15"],
+            &["GENERALES"], &["FECHA", "N", "6"], &["FOLIO", "N", "7"],
+            &[], &["ESPECIE 1: PERRO"], &["CAMPOS", "TIPO", "LONG"], &["DATOS"], &["lote", "A", "12"], &["dosis", "A", "12"],
+            &["ESPECIE 2: GATO"], &["DATOS"], &["lote", "A", "15"],
         ]);
         let g = layout(&rows, &[]).groups;
         let got: Vec<(&str, usize, usize, usize)> = g.iter().map(|g| (g.label.as_str(), g.separator, g.first, g.last)).collect();
-        assert_eq!(got, [("HEADER", 1, 2, 3), ("ESPECIE 1: PERRO / DATA", 5, 8, 9), ("ESPECIE 2: GATO / DATA", 10, 12, 12)]);
+        assert_eq!(got, [("GENERALES", 1, 2, 3), ("ESPECIE 1: PERRO / DATOS", 5, 8, 9), ("ESPECIE 2: GATO / DATOS", 10, 12, 12)]);
     }
 
     #[test]
