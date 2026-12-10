@@ -145,7 +145,7 @@ fn find_soffice() -> Option<PathBuf> {
         .flat_map(|d| names.iter().map(move |n| d.join(n)));
     // Where the official installers put it when it is not on PATH.
     let installed: Vec<PathBuf> = if cfg!(windows) {
-        ["ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(|v| std::env::var_os(v)).map(|p| PathBuf::from(p).join("LibreOffice").join("program").join("soffice.exe")).collect()
+        ["ProgramFiles", "ProgramFiles(x86)"].iter().filter_map(std::env::var_os).map(|p| PathBuf::from(p).join("LibreOffice").join("program").join("soffice.exe")).collect()
     } else if cfg!(target_os = "macos") {
         vec![PathBuf::from("/Applications/LibreOffice.app/Contents/MacOS/soffice")]
     } else { Vec::new() };

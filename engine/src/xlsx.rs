@@ -109,9 +109,9 @@ pub fn extract(bytes: &[u8], ext: &str) -> Result<Document, String> {
                 // Excel would; its target goes beside the table.
                 let link = crate::xlsx_cells::hyperlink(x);
                 if let Some((shown, target)) = link {
-                    if !grid.contains_key(&at) {
+                    if let std::collections::btree_map::Entry::Vacant(cell) = grid.entry(at) {
                         if refused_here.contains_key(&at) { by_link += 1 }
-                        grid.insert(at, shown);
+                        cell.insert(shown);
                     }
                     links.insert(at, target);
                 }

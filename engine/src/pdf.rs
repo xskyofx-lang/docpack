@@ -1022,7 +1022,7 @@ fn page_labels(pdf: &lopdf::Document, count: u32) -> HashMap<u32, String> {
     while let Some((node, depth)) = nodes.pop() {
         let Some(Object::Dictionary(node)) = deref(&node) else { continue };
         if let Some(Object::Array(nums)) = node.get(b"Nums").ok().and_then(deref) {
-            for pair in nums.chunks_exact(2) {
+            for pair in nums.as_chunks::<2>().0 {
                 if let (Ok(start), Some(Object::Dictionary(style))) = (pair[0].as_i64(), deref(&pair[1])) {
                     if start >= 0 { ranges.push((start as u32, style)) }
                 }
@@ -1084,6 +1084,10 @@ fn read_page_guarded(pdf: &pdf_extract::Document, collector: &mut Collector, n: 
     }
 }
 
+/// A table that ended on the last page read and may go on at the top of the next:
+/// its index in the document, its column edges and the page it ended on.
+struct OpenTable { id: usize, xs: Vec<f64>, slack: Vec<f64>, stream: bool, page: u32 }
+
 pub fn extract(bytes: &[u8]) -> Result<Document, String> {
     let mut pdf = pdf_extract::Document::load_mem(bytes).map_err(|e| format!("PDF ilegible: {e}"))?;
     if pdf.is_encrypted() && pdf.decrypt("").is_err() { return Err("PDF protegido con contraseña".into()) }
@@ -1126,7 +1130,7 @@ pub fn extract(bytes: &[u8]) -> Result<Document, String> {
     let mut pages_text = Vec::new();
     // The table that may go on at the top of the next page: its id, columns
     // and the page it ended on.
-    let mut last: Option<(usize, Vec<f64>, Vec<f64>, bool, u32)> = None;
+    let mut last: Option<OpenTable> = None;
     let (mut by_alignment, mut doubtful) = (Vec::new(), Vec::new());
     let mut folios = Vec::new();
     for (i, page) in collector.pages.iter().enumerate() {
@@ -1177,7 +1181,7 @@ pub fn extract(bytes: &[u8]) -> Result<Document, String> {
                 !title.is_empty() && title.is_subset(&above)
             };
             let id = match &last {
-                Some((t, xs, slack, stream, p)) if k == 0 && *p + 1 == number && (above_all || repeats_title(*t)) && same_columns(xs, slack, *stream) => {
+                Some(OpenTable { id: t, xs, slack, stream, page: p }) if k == 0 && *p + 1 == number && (above_all || repeats_title(*t)) && same_columns(xs, slack, *stream) => {
                     let mut rows = grid.rows.clone();
                     // A header row repeated on every page is written once.
                     let skip = usize::from(rows.first() == doc.tables[*t].rows.first());
@@ -1207,7 +1211,7 @@ pub fn extract(bytes: &[u8]) -> Result<Document, String> {
                 }
             };
             for &g in &grid.members { table_of.insert(g, id); }
-            last = if k == found.len() - 1 && below_all { Some((id, grid.xs.clone(), grid.slack.clone(), grid.stream, number)) } else { None };
+            last = if k == found.len() - 1 && below_all { Some(OpenTable { id, xs: grid.xs.clone(), slack: grid.slack.clone(), stream: grid.stream, page: number }) } else { None };
         }
         if found.is_empty() { last = None }
         let skip: HashSet<usize> = table_of.keys().copied().chain(hidden.iter().copied()).collect();

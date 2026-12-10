@@ -62,7 +62,7 @@ pub fn write_catalog(root: &Path) -> Result<PathBuf, String> {
     let path = root.join("index.json");
     let temp = root.join(format!(".index.json.tmp-{}", std::process::id()));
     std::fs::write(&temp, serde_json::to_string(&catalog).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    crate::retry_io("publicar el catálogo", &[&temp, &path], || std::fs::rename(&temp, &path)).map_err(|e| { let _ = std::fs::remove_file(&temp); e })?;
+    crate::retry_io("publicar el catálogo", &[&temp, &path], || std::fs::rename(&temp, &path)).inspect_err(|_| { let _ = std::fs::remove_file(&temp); })?;
     Ok(path)
 }
 
@@ -192,7 +192,7 @@ pub fn find_with(root: &Path, query: &str, opts: &Find) -> Value {
                     let heading = plain.starts_with('#');
                     let leaders = contents || plain.contains("....");
                     let score = r * 4 + if heading { 1 } else { 2 } + if leaders { 8 } else { 0 };
-                    let part = section["parts"].as_array().and_then(|parts| parts.iter().position(|p| p["lines"][0].as_u64().unwrap_or(0) <= n as u64 + 1 && p["lines"][1].as_u64().unwrap_or(0) >= n as u64 + 1)).map(|k| k + 1);
+                    let part = section["parts"].as_array().and_then(|parts| parts.iter().position(|p| p["lines"][0].as_u64().unwrap_or(0) <= n as u64 + 1 && p["lines"][1].as_u64().unwrap_or(0) > n as u64)).map(|k| k + 1);
                     let (page, printed) = page_at(&lines, n, section);
                     let mut hit = json!({"pack": pack, "section": section["id"], "title": section["title"], "file": file, "line": n + 1, "part": part, "page": page, "text": snippet(&plain)});
                     if let Some(p) = printed { hit["printed_page"] = json!(p) }
@@ -428,6 +428,10 @@ fn column_named(header: &[String], name: &str) -> Option<usize> {
     header.iter().position(|h| fold(h) == want).or_else(|| header.iter().position(|h| fold(h.rsplit(" / ").next().unwrap_or("")) == want))
 }
 
+/// One row of a table compared by key: its key (group, folded key value, nth
+/// time that key appears), its row number, its group as shown and its cells.
+struct KeyedRow<'t> { key: (String, String, usize), row: usize, group: String, cells: &'t Vec<String> }
+
 /// Tables of `a` and `b` compared row by row by a key column: keys only in
 /// one of them, and the columns whose values differ. A key is the group of
 /// its row (unless `without_groups`) and its value; one repeated within a
@@ -453,7 +457,7 @@ pub fn diff_keyed(a: &Path, b: &Path, how: &Keyed) -> Result<Value, String> {
         } else { how.columns.clone() };
         let columns: Vec<(String, usize, usize)> = names.iter().filter_map(|n| Some((n.clone(), column_named(&x.header, n)?, column_named(&y.header, n)?))).collect();
         let missing_columns: Vec<&String> = names.iter().filter(|n| !columns.iter().any(|c| &c.0 == *n)).collect();
-        fn keyed<'t>(t: &'t KeyedTable, k: usize, how: &Keyed) -> Vec<((String, String, usize), usize, String, &'t Vec<String>)> {
+        fn keyed<'t>(t: &'t KeyedTable, k: usize, how: &Keyed) -> Vec<KeyedRow<'t>> {
             let mut seen: HashMap<(String, String), usize> = HashMap::new();
             let mut out = Vec::new();
             for (r, group, row) in &t.rows {
@@ -463,27 +467,27 @@ pub fn diff_keyed(a: &Path, b: &Path, how: &Keyed) -> Result<Value, String> {
                 let g = if how.without_groups { String::new() } else { fold(group) };
                 let n = seen.entry((g.clone(), fold(&value))).or_default();
                 *n += 1;
-                out.push(((g, fold(&value), *n), *r, if how.without_groups { String::new() } else { group.clone() }, row));
+                out.push(KeyedRow { key: (g, fold(&value), *n), row: *r, group: if how.without_groups { String::new() } else { group.clone() }, cells: row });
             }
             out
         }
         let (rx, ry) = (keyed(x, kx, how), keyed(y, ky, how));
-        let index_b: HashMap<&(String, String, usize), usize> = ry.iter().enumerate().map(|(n, e)| (&e.0, n)).collect();
-        let index_a: HashMap<&(String, String, usize), usize> = rx.iter().enumerate().map(|(n, e)| (&e.0, n)).collect();
-        let shown = |e: &((String, String, usize), usize, String, &Vec<String>), k: usize| crate::compact(json!({"grupo": (!e.2.is_empty()).then_some(&e.2), "clave": e.3.get(k), "fila": e.1}));
-        let only_a: Vec<Value> = rx.iter().filter(|e| !index_b.contains_key(&e.0)).map(|e| shown(e, kx)).collect();
-        let only_b: Vec<Value> = ry.iter().filter(|e| !index_a.contains_key(&e.0)).map(|e| shown(e, ky)).collect();
+        let index_b: HashMap<&(String, String, usize), usize> = ry.iter().enumerate().map(|(n, e)| (&e.key, n)).collect();
+        let index_a: HashMap<&(String, String, usize), usize> = rx.iter().enumerate().map(|(n, e)| (&e.key, n)).collect();
+        let shown = |e: &KeyedRow, k: usize| crate::compact(json!({"grupo": (!e.group.is_empty()).then_some(&e.group), "clave": e.cells.get(k), "fila": e.row}));
+        let only_a: Vec<Value> = rx.iter().filter(|e| !index_b.contains_key(&e.key)).map(|e| shown(e, kx)).collect();
+        let only_b: Vec<Value> = ry.iter().filter(|e| !index_a.contains_key(&e.key)).map(|e| shown(e, ky)).collect();
         let (mut different, mut same) = (Vec::new(), 0usize);
         for e in &rx {
-            let Some(&n) = index_b.get(&e.0) else { continue };
+            let Some(&n) = index_b.get(&e.key) else { continue };
             let f = &ry[n];
             let mut all_same = true;
             for (name, cx, cy) in &columns {
                 let clean = |row: &Vec<String>, c: usize| row.get(c).map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
-                let (va, vb) = (clean(e.3, *cx), clean(f.3, *cy));
+                let (va, vb) = (clean(e.cells, *cx), clean(f.cells, *cy));
                 if va != vb {
                     all_same = false;
-                    different.push(crate::compact(json!({"grupo": (!e.2.is_empty()).then_some(&e.2), "clave": e.3.get(kx), "columna": name, "a": va, "b": vb, "fila_a": e.1, "fila_b": f.1})));
+                    different.push(crate::compact(json!({"grupo": (!e.group.is_empty()).then_some(&e.group), "clave": e.cells.get(kx), "columna": name, "a": va, "b": vb, "fila_a": e.row, "fila_b": f.row})));
                 }
             }
             if all_same { same += 1 }

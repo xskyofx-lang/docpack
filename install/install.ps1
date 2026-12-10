@@ -23,7 +23,13 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 Write-Host 'DocPack: descargando windows-x64 ...'
 $download = "$Bin.download"
 Invoke-WebRequest -UseBasicParsing -Uri "$Raw/plugins/claude-code/bin/docpack.exe" -OutFile $download
+# A running docpack.exe (an agent's MCP server) cannot be overwritten but can be
+# renamed: the old one steps aside, and every old copy nothing runs any more is
+# deleted (one still running goes at the next install).
+if (Test-Path -LiteralPath $Bin) { Move-Item -LiteralPath $Bin "$Bin.old-$([DateTime]::UtcNow.Ticks)" }
 Move-Item -Force $download $Bin
+Get-ChildItem -Path $BinDir -Filter 'docpack.exe.old-*' -ErrorAction SilentlyContinue |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
 & $Bin --version
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')

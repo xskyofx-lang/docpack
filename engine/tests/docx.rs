@@ -71,7 +71,7 @@ fn the_lines_of_a_text_box_stay_together() {
 #[test]
 fn a_long_section_comes_in_parts() {
     let t = tempfile::tempdir().unwrap();
-    let body = std::iter::once(format!(r#"<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Larga</w:t></w:r></w:p>"#))
+    let body = std::iter::once(r#"<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Larga</w:t></w:r></w:p>"#.to_string())
         .chain((0..600).map(|n| p(&format!("Párrafo {n} con varias palabras para ocupar espacio en la sección larga del documento técnico."))))
         .collect::<String>();
     let src = t.path().join("largo.docx");

@@ -80,8 +80,12 @@ struct Para { text: String, style: String, own_level: Option<u8>, list: bool, li
 /// default paragraph style's, else the document default's, else black).
 struct StyleColors { by_id: HashMap<String, (Option<String>, Option<String>)>, body: String }
 
+/// What one style says itself, before following `basedOn`.
+#[derive(Default)]
+struct OwnStyle { based_on: Option<String>, color: Option<String>, fill: Option<String> }
+
 fn style_colors(zip: &mut ooxml::Zip) -> Result<StyleColors, String> {
-    let mut own: HashMap<String, (Option<String>, Option<String>, Option<String>)> = HashMap::new();
+    let mut own: HashMap<String, OwnStyle> = HashMap::new();
     let (mut default_color, mut default_para) = (None, None);
     if let Some(xml) = ooxml::part(zip, "word/styles.xml")? {
         let mut reader = quick_xml::Reader::from_str(&xml);
@@ -95,14 +99,14 @@ fn style_colors(zip: &mut ooxml::Zip) -> Result<StyleColors, String> {
                         if attr(&e, "type").as_deref() == Some("paragraph") && attr(&e, "default").as_deref() == Some("1") { default_para = current.clone() }
                     }
                     "pPr" => in_ppr = true,
-                    "basedOn" => if let Some(id) = &current { own.entry(id.clone()).or_default().0 = attr(&e, "val") },
+                    "basedOn" => if let Some(id) = &current { own.entry(id.clone()).or_default().based_on = attr(&e, "val") },
                     "color" if !in_ppr => {
                         let c = attr(&e, "val").and_then(|v| color::normal(&v));
-                        if let Some(id) = &current { own.entry(id.clone()).or_default().1 = c } else if in_defaults { default_color = c }
+                        if let Some(id) = &current { own.entry(id.clone()).or_default().color = c } else if in_defaults { default_color = c }
                     }
                     "highlight" | "shd" if !in_ppr => if let Some(id) = &current {
                         let f = if local(e.name().as_ref()) == "highlight" { attr(&e, "val").and_then(|v| color::highlight(&v)) } else { attr(&e, "fill").and_then(|v| color::normal(&v)) };
-                        if f.is_some() { own.entry(id.clone()).or_default().2 = f }
+                        if f.is_some() { own.entry(id.clone()).or_default().fill = f }
                     },
                     _ => {}
                 },
@@ -116,11 +120,11 @@ fn style_colors(zip: &mut ooxml::Zip) -> Result<StyleColors, String> {
     for id in own.keys() {
         let (mut c, mut f, mut at, mut hops) = (None, None, Some(id.clone()), 0);
         while let Some(style) = at.as_ref().and_then(|s| own.get(s)) {
-            c = c.or_else(|| style.1.clone());
-            f = f.or_else(|| style.2.clone());
+            c = c.or_else(|| style.color.clone());
+            f = f.or_else(|| style.fill.clone());
             hops += 1;
             if hops > own.len() { break }
-            at = style.0.clone();
+            at = style.based_on.clone();
         }
         by_id.insert(id.clone(), (c, f));
     }

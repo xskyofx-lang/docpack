@@ -342,7 +342,7 @@ mod tests {
 
     #[test]
     fn a_panic_message_is_recovered_from_its_payload() {
-        let caught = std::panic::catch_unwind(|| { let none: Option<u8> = None; none.expect("missing key") }).unwrap_err();
+        let caught = std::panic::catch_unwind(|| std::hint::black_box(None::<u8>).expect("missing key")).unwrap_err();
         assert!(docpack::panic_message(caught.as_ref()).contains("missing key"));
     }
 
