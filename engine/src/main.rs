@@ -10,9 +10,11 @@
 //! docpack mcp                 (MCP stdio server; JSON-RPC 2.0)
 //! docpack hook claude-code   (PreToolUse hook for Claude Code; JSON on stdin)
 //! docpack hook claude-code-session   (SessionStart hook: warns of another docpack on PATH)
+//! docpack update [--check]   (installs the version published on main)
 //! docpack --version
 mod claude_code;
 mod mcp;
+mod update;
 
 use docpack::{build, library, Options};
 use std::path::{Path, PathBuf};
@@ -29,6 +31,7 @@ const USAGE: &str = "Uso:
   docpack catalog [--project <carpeta>]
   docpack mcp
   docpack hook claude-code
+  docpack update [--check]
   docpack --version";
 
 fn main() {
@@ -45,6 +48,7 @@ fn main() {
         Some("doctor") => cmd_doctor(rest),
         Some("catalog") => cmd_catalog(rest),
         Some("mcp") => mcp::serve(),
+        Some("update") => cmd_update(rest),
         Some("hook") => match args.get(1).map(String::as_str) {
             Some("claude-code") => claude_code::hook(),
             Some("claude-code-session") => claude_code::session_start(),
@@ -189,6 +193,13 @@ fn cmd_diff(args: &[String]) -> i32 {
 fn cmd_doctor(args: &[String]) -> i32 {
     let args = parsed!(args, &["project"], &[]);
     print_json(&library::doctor(&project(&args)))
+}
+
+/// Installs the version published on main over this executable (`--check`
+/// only says whether there is one).
+fn cmd_update(args: &[String]) -> i32 {
+    let args = parsed!(args, &[], &["check"]);
+    match update::run(args.flags.contains_key("check")) { Ok(msg) => { println!("{msg}"); 0 } Err(e) => fail(e) }
 }
 
 fn cmd_catalog(args: &[String]) -> i32 {

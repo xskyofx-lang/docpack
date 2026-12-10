@@ -163,6 +163,46 @@ pub struct Document {
     pub doubtful_pages: std::collections::BTreeMap<u32, &'static str>,
 }
 
+impl Document {
+    /// The whole document as one text, for a reader that takes it at once
+    /// instead of through a pack: each section under its heading, each table
+    /// in its place as rows of `|`-separated cells (a section only points to
+    /// its tables), and at the end the limits of the extraction.
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for section in &self.sections {
+            if section.level > 0 && !section.title.is_empty() {
+                out.push_str(&format!("{} {}\n\n", "#".repeat(section.level.min(6) as usize), section.title));
+            }
+            let mut rest = section.text.as_str();
+            while let Some(at) = rest.find("[Tabla T") {
+                out.push_str(&rest[..at]);
+                let after = &rest[at..];
+                let end = after.find(']').map(|e| e + 1).unwrap_or(after.len());
+                let number = after["[Tabla T".len()..].chars().take_while(char::is_ascii_digit).collect::<String>();
+                match number.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|i| self.tables.get(i)) {
+                    Some(table) => out.push_str(&table_text(table)),
+                    None => out.push_str(&after[..end]),
+                }
+                rest = &after[end..];
+            }
+            out.push_str(rest);
+            if !out.ends_with("\n\n") { out.push_str("\n\n") }
+        }
+        if !self.notes.is_empty() {
+            out.push_str("Límites de la extracción:\n");
+            for note in &self.notes { out.push_str(&format!("- {note}\n")) }
+        }
+        out.trim_end().to_string()
+    }
+}
+
+fn table_text(table: &Table) -> String {
+    let rows: Vec<String> = table.rows.iter().map(|r| format!("| {} |", r.iter().map(|c| c.replace('\n', " ")).collect::<Vec<_>>().join(" | "))).collect();
+    let title = if table.title.is_empty() { String::new() } else { format!("{}\n", table.title) };
+    format!("{title}{}\n", rows.join("\n"))
+}
+
 /// A document's own title, version and date (its properties; the version
 /// also from a "v1.4" in its title or file name).
 #[derive(Debug, Clone, Default, Serialize)]

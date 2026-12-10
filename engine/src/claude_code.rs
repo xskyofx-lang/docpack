@@ -54,8 +54,12 @@ con Read y el parámetro pages.",
 pub fn session_start() -> i32 {
     let mut raw = String::new();
     let _ = std::io::stdin().read_to_string(&mut raw);
-    if let Some(warning) = other_on_path() {
-        println!("{}", json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": warning}}));
+    let behind = crate::update::latest_cached()
+        .filter(|theirs| crate::update::newer(theirs, docpack::VERSION))
+        .map(|theirs| format!("DocPack: hay una versión nueva ({theirs}; este plugin es {}). Díselo a la persona una vez, con cómo actualizar: {}.", docpack::VERSION, crate::update::PLUGIN_UPDATE));
+    let notes: Vec<String> = behind.into_iter().chain(other_on_path()).collect();
+    if !notes.is_empty() {
+        println!("{}", json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": notes.join(" ")}}));
     }
     0
 }
@@ -75,7 +79,7 @@ fn other_on_path() -> Option<String> {
     let plugin = me.as_deref().map(display).unwrap_or_else(|| "el ejecutable del plugin".into());
     let shown = if theirs.is_empty() { "de versión desconocida".to_string() } else { theirs.clone() };
     Some(format!(
-        "DocPack: el comando `docpack` de esta terminal es {} ({shown}) y el plugin es {mine}. Para la CLI usa {plugin}, o actualiza esa instalación (install.ps1 o install.sh del repositorio de DocPack); las dos no se actualizan solas.",
+        "DocPack: el comando `docpack` de esta terminal es {} ({shown}) y el plugin es {mine}. Para la CLI usa {plugin}, o actualiza esa instalación con `docpack update`.",
         display(&found)
     ))
 }

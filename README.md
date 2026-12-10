@@ -331,6 +331,7 @@ cargo install --git https://github.com/xskyofx-lang/docpack docpack --locked
 | `docpack diff <a> <b> --clave <column> [--columnas A,B]` | Two layouts field by field, within each group: only in one, and values that differ |
 | `docpack doctor` | Half-built or outdated packs, foreign files and documents with no pack |
 | `docpack catalog` | Rewrites `docpack/index.json` (it also updates with every pack) |
+| `docpack update [--check]` | Installs the version published on main over this executable, once it runs and says its version |
 | `docpack mcp` | MCP server over stdio: `docpack_build`, `docpack_read`, `docpack_text`, `docpack_find`, `docpack_diff`, `docpack_coverage`, `docpack_guide`, `docpack_catalog`, `docpack_doctor` |
 
 All of them take `--project <folder>`. A `.docpackignore` file in the project
@@ -368,8 +369,10 @@ claude plugin marketplace update docpack
 claude plugin update docpack@docpack
 ```
 
-or turn on auto-update in `/plugin` → **Marketplaces** → docpack. For the other
-agents, run the installer again. What changed in each version is in
+or turn on auto-update in `/plugin` → **Marketplaces** → docpack; at the start of
+a session the plugin says when it is behind (it asks at most once a day). For the
+other agents, run `docpack update` (`docpack update --check` only says whether
+there is a new version). What changed in each version is in
 [CHANGELOG.md](CHANGELOG.md) (in Spanish).
 
 ## Repository

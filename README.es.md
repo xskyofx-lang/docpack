@@ -546,6 +546,7 @@ salida es un JSON con la ruta del pack y sus números.
 | `docpack diff layout_v1.xlsx layout_v2.xlsx --clave Campo --columnas TIPO,LONG` | Dos layouts campo por campo, dentro de cada grupo: solo en uno y valores distintos |
 | `docpack doctor` | Packs a medias o desactualizados, archivos ajenos en `docpack/` y documentos sin pack |
 | `docpack catalog` | Rehace `docpack/index.json` (se actualiza solo con cada pack) |
+| `docpack update [--check]` | Instala sobre este ejecutable la versión publicada en main, después de comprobar que arranca y dice su versión |
 | `docpack mcp` | Servidor MCP por stdio con `docpack_build`, `docpack_read`, `docpack_text`, `docpack_find`, `docpack_diff`, `docpack_coverage`, `docpack_guide`, `docpack_catalog` y `docpack_doctor` |
 
 Todos aceptan `--project <carpeta>`. Un archivo `.docpackignore` en el proyecto
@@ -572,6 +573,10 @@ y reinicia Claude Code (o usa `/reload-plugins`). Si prefieres no pensar en
 eso, activa la actualización automática en `/plugin` → **Marketplaces** →
 docpack → **Enable auto-update**: Claude Code revisará por su cuenta y te
 avisará cuando haya algo nuevo.
+
+Al empezar una sesión, el plugin avisa si está atrasado (lo consulta como
+mucho una vez al día). Para los otros agentes y el comando de la terminal,
+corre `docpack update` (`docpack update --check` solo dice si hay versión nueva).
 
 Tus packs no se quedan viejos. Cada uno guarda la versión de DocPack que lo
 creó, y cuando esa versión cambia, el pack se vuelve a generar solo la próxima

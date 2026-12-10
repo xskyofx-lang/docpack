@@ -1,5 +1,21 @@
 # Cambios
 
+## 0.4.16
+
+- `docpack update`: instala sobre el ejecutable la versión publicada en main
+  (la misma que bajan install.ps1 e install.sh), solo después de comprobar
+  que el binario descargado arranca y dice esa versión; `--check` solo
+  avisa. En la copia del plugin de Claude Code dice cómo actualizarlo con
+  `claude plugin update`, porque esa copia es de Claude Code.
+- El plugin avisa al empezar la sesión si hay una versión nueva; lo consulta
+  como mucho una vez al día y sin red no retrasa la sesión.
+- `Document::text()`: el documento entero como un solo texto, con cada tabla
+  en su lugar (filas con `|`) y los límites de la extracción al final, para
+  programas que leen sin pack (Sky Agent lee así los PDF).
+- Ícono del plugin (`logo.png`).
+- calamine 0.40 (corrige RUSTSEC-2026-0436 y RUSTSEC-2026-0628), lopdf 0.48
+  y sha2 0.11.
+
 ## 0.4.15
 
 - Encabezado de las hojas de Excel: la fila de nombres de columna ya no es
