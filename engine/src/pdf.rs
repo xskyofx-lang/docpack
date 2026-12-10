@@ -182,7 +182,7 @@ impl<'a> Rules<'a> {
 /// What a page draws besides its text: ruling lines, filled areas, images.
 fn draw(pdf: &lopdf::Document, id: lopdf::ObjectId, page: &mut Page) {
     let mut rules = Rules { pdf, horizontal: Vec::new(), vertical: Vec::new(), areas: Vec::new(), area_fills: Vec::new(), image_area: 0.0, fill: Some(color::hex(0.0, 0.0, 0.0)) };
-    let Ok(content) = pdf.get_page_content(id) else { return };
+    let content = pdf.get_page_content(id);
     // A page's resources are its own dictionary or one it refers to (also
     // inherited from its parents).
     let resources = pdf.get_page_resources(id).ok().and_then(|(own, refs)| own.or_else(|| refs.iter().find_map(|r| pdf.get_dictionary(*r).ok())));

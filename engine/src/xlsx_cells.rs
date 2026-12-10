@@ -1,9 +1,9 @@
 //! What a sheet's XML says that calamine does not read or does not accept.
 //!
 //! - A cell of type error (`t="e"`) whose stored value calamine does not know
-//!   makes it refuse the whole sheet, and with it the whole book: calamine
-//!   knows seven errors, not Excel's newer ones (`#SPILL!`, `#CALC!`…), nor
-//!   the text some tools write as the value of a formula they could not
+//!   makes it refuse the whole sheet, and with it the whole book: an error
+//!   newer than the calamine in use (calamine 0.37 refused `#SPILL!`, 0.40
+//!   knows it but not `#EXTERNAL!`), or the text some tools write as the value of a formula they could not
 //!   calculate (`HYPERLINK is not implemented…`). `repair` rewrites only
 //!   those cells, in memory: the original file is never touched.
 //! - Hyperlinks: the sheet's own (`<hyperlinks>`, their target in the
@@ -274,11 +274,11 @@ mod tests {
 
     #[test]
     fn repairs_only_refused_cells() {
-        let xml = r##"<x:worksheet xmlns:x="m"><x:sheetData><x:row r="1"><x:c r="A1" t="e"><x:f>1/0</x:f><x:v>#DIV/0!</x:v></x:c><x:c r="B1" s="3" t="e"><x:f>HYPERLINK("#'H'!A4","Ver")</x:f><x:v>HYPERLINK is not implemented &amp; more</x:v></x:c><x:c r="C1" t="e"><x:f>A1:A2</x:f><x:v>#SPILL!</x:v></x:c></x:row></x:sheetData></x:worksheet>"##;
+        let xml = r##"<x:worksheet xmlns:x="m"><x:sheetData><x:row r="1"><x:c r="A1" t="e"><x:f>1/0</x:f><x:v>#DIV/0!</x:v></x:c><x:c r="B1" s="3" t="e"><x:f>HYPERLINK("#'H'!A4","Ver")</x:f><x:v>HYPERLINK is not implemented &amp; more</x:v></x:c><x:c r="C1" t="e"><x:f>A1:A2</x:f><x:v>#EXTERNAL!</x:v></x:c></x:row></x:sheetData></x:worksheet>"##;
         let (out, refused) = repair_sheet(xml).unwrap().unwrap();
         assert!(out.contains(r##"<x:c r="A1" t="e"><x:f>1/0</x:f><x:v>#DIV/0!</x:v></x:c>"##), "{out}");
         assert!(out.contains(r##"<x:c r="B1" s="3"><x:f>HYPERLINK("#'H'!A4","Ver")</x:f></x:c>"##), "{out}");
-        assert!(out.contains(r##"<x:c r="C1" t="str"><x:f>A1:A2</x:f><x:v>#SPILL!</x:v></x:c>"##), "{out}");
+        assert!(out.contains(r##"<x:c r="C1" t="str"><x:f>A1:A2</x:f><x:v>#EXTERNAL!</x:v></x:c>"##), "{out}");
         assert_eq!(refused.len(), 2);
         assert_eq!((refused[0].at, refused[0].value.as_str(), refused[0].error, refused[0].formula), ((0, 1), "HYPERLINK is not implemented & more", false, true));
         assert!(refused[1].error);
